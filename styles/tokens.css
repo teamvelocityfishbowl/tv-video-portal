@@ -1,0 +1,21 @@
+/* Team Velocity design tokens (TV Brand Guidelines, July 2024) */
+:root {
+  --tv-navy: #082642;
+  --tv-navy-2: #0b2f50;
+  --tv-deep: #04182b;
+  --tv-gradient: linear-gradient(160deg, #054f6a 0%, #082642 62%);
+  --tv-light-blue: #0090b2;
+  --tv-light-blue-hi: #00a3c9;
+  --tv-teal-blue: #156785;
+  --tv-sky: #8fd6ea;          /* light-blue tint for small accents on navy */
+  --tv-light-gray: #f2f4f8;
+  --tv-dark-gray: #cccccc;
+  --tv-body: #333333;
+  --rec: #e5484d;
+  --ok: #3ccf91;
+  --font-head: "Trebuchet MS", "Fira Sans", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Open Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --stagger: 150ms;
+  --radius: 22px;
+}
