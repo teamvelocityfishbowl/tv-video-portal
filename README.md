@@ -1,6 +1,6 @@
 # Team Velocity Video Portal
 
-A Team Velocity-branded page for recording one video from a prompt. Use it for Employee of the Year,
+A Team Velocity-branded page for recording one video from a prompt. Use it for Employee Awards,
 dealer testimonials, or anything else that needs a short talking-head video. A tracker sheet handles the
 invites and reminders, and every video lands in Google Drive.
 

@@ -3,7 +3,7 @@
 # H.264 + AAC, constant 30 fps. This fixes WebM/VP9 files and the variable frame rate that
 # browser recordings can have. Shape is kept: vertical takes → 1080x1920, everything else → 1920x1080.
 #
-# Usage (Terminal):  ./tools/convert-for-premiere.sh "/path/to/Employee of the Year 2026"
+# Usage (Terminal):  ./tools/convert-for-premiere.sh "/path/to/Employee Awards 2026"
 # Needs ffmpeg:      brew install ffmpeg
 set -euo pipefail
 SRC="${1:?Drag a campaign folder onto this command}"

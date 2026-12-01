@@ -93,7 +93,7 @@
       const o = (params.get('o') || 'either').toLowerCase();
       return { ok: true, name: 'Preview Person', first: 'there', demo: true, received: false, locked: false, take: null, redo: null,
         orientation: ['horizontal', 'vertical', 'either'].indexOf(o) >= 0 ? o : 'either',
-        campaign: { name: 'Employee of the Year 2026', seconds: 120,
+        campaign: { name: 'Employee Awards 2026', seconds: 120,
           prompt: 'Congratulations! In your own words, tell us what this award means to you and who helped you get here.',
           points: ['Your name and your role at Team Velocity', 'A moment from this year you are proud of', 'Who you want to thank'] } };
     }

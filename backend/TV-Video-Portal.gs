@@ -7,7 +7,7 @@
  * and paste that URL into the recording page's src/config.js.
  *
  * What it does:
- *   1. Campaigns tab: one row per video project (e.g. "Employee of the Year 2026", "Dealer Testimonials"),
+ *   1. Campaigns tab: one row per video project (e.g. "Employee Awards 2026", "Dealer Testimonials"),
  *      with the prompt, talking points, time limit, default orientation and closing date.
  *   2. People tab: who records what. Each person gets a private recording link, an all-day calendar
  *      invite on their Record By date, a morning-of email, then a few nudges if it passes.
@@ -130,7 +130,7 @@ const CAMP_LAYOUT = [
 ];
 
 const SEED_CAMPAIGN = [
-  'Employee of the Year 2026',
+  'Employee Awards 2026',
   'Congratulations! In your own words, tell us what this award means to you and who helped you get here.',
   'Your name and your role at Team Velocity\nA moment from this year you are proud of\nWho you want to thank',
   120, 'Either', '', '',
