@@ -31,8 +31,12 @@
   // Official logo if it's been added to assets/, otherwise the wordmark
   (() => {
     const img = $('#brandLogo');
-    img.addEventListener('load', () => { img.hidden = false; $('#brandWord').hidden = true; });
-    img.addEventListener('error', () => img.remove());
+    const useLogo = () => { img.hidden = false; $('#brandWord').hidden = true; };
+    if (img.complete && img.naturalWidth) useLogo(); // already loaded before this script ran
+    else {
+      img.addEventListener('load', useLogo);
+      img.addEventListener('error', () => img.remove());
+    }
   })();
 
   if (PREVIEW) {
