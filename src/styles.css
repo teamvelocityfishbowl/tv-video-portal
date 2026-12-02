@@ -160,6 +160,25 @@ p { margin: 0; }
 .card .controls { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
 .card .controls .btn { width: 100%; }
 
+/* ---------- Question mode ---------- */
+.q-intro { margin: 0 0 10px; font-size: 15px; color: rgba(255,255,255,.88); }
+.q-list { margin: 0; padding: 0; list-style: none; counter-reset: q; display: grid; gap: 10px; }
+.q-list li { counter-increment: q; position: relative; padding-left: 40px; font-family: var(--font-head); font-weight: 700; font-size: clamp(16px, 1.7vw, 19px); line-height: 1.3; }
+.q-list li::before { content: counter(q); position: absolute; left: 0; top: -1px; width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--tv-light-blue); color: #fff; font: 800 14px var(--font-body); }
+.q-list small { display: block; font: 400 13px var(--font-body); color: var(--tv-sky); margin-top: 2px; }
+.q-dots { display: flex; gap: 6px; margin-top: -6px; }
+.q-dots i { flex: 1; height: 5px; border-radius: 99px; background: rgba(255,255,255,.18); transition: background .3s var(--ease); }
+.q-dots i.on { background: var(--tv-sky); }
+.card .q-text.swap { animation: qswap .45s var(--ease) both; }
+@keyframes qswap { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.card .q-sub { margin: -8px 0 0; font-size: 14px; font-weight: 600; color: var(--tv-sky); }
+.jumps { display: grid; gap: 6px; max-height: 42vh; overflow: auto; }
+.jump { all: unset; cursor: pointer; display: block; padding: 9px 12px; border-radius: 10px; font-size: 14px; line-height: 1.3;
+  background: rgba(255,255,255,.07); color: rgba(255,255,255,.92); }
+.jump:hover, .jump:focus-visible { background: rgba(255,255,255,.14); }
+.jump b { color: var(--tv-sky); margin-right: 6px; font-variant-numeric: tabular-nums; }
+
 /* ---------- Camera check ---------- */
 .check { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); gap: 28px; align-items: center; }
 .check.tall { grid-template-columns: minmax(0, auto) minmax(300px, 1fr); justify-content: center; }
@@ -233,6 +252,8 @@ p { margin: 0; }
   .topbar { padding: 12px 16px; }
   main { padding: 0 12px 16px; align-items: flex-start; }
   .camera.tall { height: 58vh; width: auto; }
+  .stage.qmode .camera.tall { height: 44vh; } /* leave room for the question + Next button */
+  .stage.qmode .card .q-hint { font-size: 14px; }
   .card { padding: 18px; gap: 12px; }
   .card .q-text { font-size: 19px; }
 }

@@ -23,7 +23,9 @@
     rec: null, parts: [], blob: null, blobUrl: '', timers: [], shape: '',
     queue: [], uploading: false, uploadErr: '', savedCount: 0, waiters: [], pct: -1, fails: 0,
     hasTake: false, localUrl: '', screen: 'loading', audioCtx: null, meterRaf: 0,
+    marks: [], recAt: 0, // question mode: [{q, t}] = question number + seconds into the video when it came up
   };
+  const questions = () => (S.campaign && S.campaign.questions) || [];
 
   const ARROW = '<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h12M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="#fff"/></svg>';
@@ -93,7 +95,10 @@
       const o = (params.get('o') || 'either').toLowerCase();
       return { ok: true, name: 'Preview Person', first: 'there', demo: true, received: false, locked: false, take: null, redo: null,
         orientation: ['horizontal', 'vertical', 'either'].indexOf(o) >= 0 ? o : 'either',
-        campaign: { name: 'Employee Awards 2026', seconds: 120,
+        campaign: params.get('q') ? { name: 'Employee Awards 2026', title: 'Employee of the Year', seconds: 600, prompt: 'Take your time and talk naturally.', points: [],
+          questions: [{ q: 'What makes this person a great team member?' }, { q: 'Why should this person be Employee of the Year?' },
+            { q: 'Which of our core values does this person display?', hint: 'Teamwork · Empower · Accountability · Mutual Respect · Serve' }] }
+        : { name: 'Employee Awards 2026', seconds: 120,
           prompt: 'Congratulations! In your own words, tell us what this award means to you and who helped you get here.',
           points: ['Your name and your role at Team Velocity', 'A moment from this year you are proud of', 'Who you want to thank'] } };
     }
@@ -159,7 +164,7 @@
   }
   const savePending = (item) => {
     item.key = TOKEN + ':' + Date.now();
-    return dbDo('readwrite', (st) => st.put({ key: item.key, token: TOKEN, blob: item.blob, mime: item.mime, ext: item.ext, shape: item.shape, at: Date.now() }));
+    return dbDo('readwrite', (st) => st.put({ key: item.key, token: TOKEN, blob: item.blob, mime: item.mime, ext: item.ext, shape: item.shape, marks: item.marks || [], at: Date.now() }));
   };
   const dropPending = (key) => (key ? dbDo('readwrite', (st) => st.delete(key)) : null);
   const listPending = () => dbDo('readonly', (st) => st.getAll());
@@ -170,7 +175,7 @@
     const saved = S.who && S.who.take;
     all.forEach((p, i) => {
       if (i > 0 || (saved && saved.at && saved.at > p.at)) { dropPending(p.key); return; }
-      S.queue.push({ blob: p.blob, mime: p.mime, ext: p.ext, shape: p.shape, key: p.key, resumed: true });
+      S.queue.push({ blob: p.blob, mime: p.mime, ext: p.ext, shape: p.shape, marks: p.marks || [], key: p.key, resumed: true });
       S.hasTake = true;
       if (!S.localUrl) S.localUrl = URL.createObjectURL(p.blob);
     });
@@ -234,10 +239,10 @@
     }
   }
 
-  async function uploadDirect({ blob, mime, ext, shape }) {
+  async function uploadDirect({ blob, mime, ext, shape, marks }) {
     const s = await withRetry(() => api('direct', { size: blob.size, mime, ext, shape, origin: location.origin }), 2);
     const file = await putToDrive(s.uploadUrl, blob, mime);
-    return withRetry(() => api('saved', { fileId: file.id }));
+    return withRetry(() => api('saved', { fileId: file.id, marks: marks || [] }));
   }
 
   /** PUTs the video to Drive. Gives up (so the other route can try) if there's no progress for 45 s. */
@@ -267,7 +272,8 @@
    * Drive file (nothing is stitched together in the script, so long videos are fine). Pieces go in
    * order; if the server says it's missing one, we resume from there.
    */
-  async function uploadChunked({ blob, mime, ext, shape }) {
+  async function uploadChunked({ blob, mime, ext, shape, marks }) {
+    marks = marks || [];
     const total = Math.max(1, Math.ceil(blob.size / CHUNK_BYTES));
     const uploadId = 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     const piece = (i) => blobToBase64(blob.slice(i * CHUNK_BYTES, Math.min(blob.size, (i + 1) * CHUNK_BYTES)));
@@ -275,14 +281,14 @@
     for (let round = 0; round < 8; round++) {
       while (i < total) {
         const data = await piece(i);
-        const r = await withRetry(() => api('chunk', { uploadId, index: i, total, size: blob.size, mime, ext, shape, data }), 4);
+        const r = await withRetry(() => api('chunk', { uploadId, index: i, total, size: blob.size, mime, ext, shape, marks, data }), 4);
         if (r.missing !== undefined) { i = r.missing; continue; }
         if (r.done) return r;
         i++;
         S.pct = Math.round((i / total) * 100); updatePill();
       }
       // Every piece sent but the last reply got lost: ask where things stand
-      const f = await withRetry(() => api('finish', { uploadId, total, size: blob.size }), 4);
+      const f = await withRetry(() => api('finish', { uploadId, total, size: blob.size, marks }), 4);
       if (f.done) return f;
       if (f.missing !== undefined) { i = f.missing; continue; }
       throw new Error(f.error || 'Could not save');
@@ -434,6 +440,14 @@
   function promptBlock(cls) {
     const c = S.campaign;
     const pts = (c.points || []).filter(Boolean);
+    const qs = questions();
+    if (qs.length) {
+      return `<div class="${cls}">
+        <span class="eyebrow">Your ${qs.length} questions</span>
+        ${c.prompt ? `<p class="q-intro">${esc(c.prompt)}</p>` : ''}
+        <ol class="q-list">${qs.map((x) => `<li>${esc(x.q)}${x.hint ? `<small>${esc(x.hint)}</small>` : ''}</li>`).join('')}</ol>
+      </div>`;
+    }
     return `<div class="${cls}">
       <span class="eyebrow">Your prompt</span>
       <div class="p-text">${esc(c.prompt)}</div>
@@ -447,10 +461,11 @@
     const tip = o.tip;
     const el = show('welcome', `<div class="center welcome stagger">
       <div class="hero-mark">${PLAY}</div>
-      <p class="eyebrow">${esc(c.name)}</p>
+      <p class="eyebrow">${esc(c.name)}${c.title ? ` · ${esc(c.title)}` : ''}</p>
       <h1>Hi ${esc(S.who.first || 'there')}! Ready to record?</h1>
       ${promptBlock('prompt-preview')}
       <div class="facts">
+        ${questions().length ? `<span class="chip strong">🎬 One take · tap Next question as you go</span>` : ''}
         <span class="chip">⏱ Up to ${esc(limitLabel(c.seconds))}</span>
         <span class="chip ${S.orient !== 'either' ? 'strong' : ''}">${esc(o.chip)}</span>
         <span class="chip">🔁 Re-record as much as you like</span>
@@ -533,13 +548,40 @@
   }
   function stopMeter() { cancelAnimationFrame(S.meterRaf); }
 
+  /** Question mode card: the current question big, a progress row, and (in review) jump-to buttons. */
+  function questionCard(review) {
+    const qs = questions();
+    if (review) {
+      const seen = S.marks.length ? S.marks : [{ q: 1, t: 0 }];
+      return `<div class="q-meta">${esc(S.campaign.title || S.campaign.name)} · Your answers</div>
+        <div class="jumps">${seen.map((m) => `<button class="jump" data-jump="${Math.max(0, m.t - 0.5)}"><b>${mmss(m.t)}</b> Q${m.q}. ${esc((qs[m.q - 1] || {}).q || '')}</button>`).join('')}</div>`;
+    }
+    return `<div class="q-meta"><span id="qNum">Question 1 of ${qs.length}</span>${S.campaign.title ? ` · ${esc(S.campaign.title)}` : ''}</div>
+      <div class="q-dots" aria-hidden="true">${qs.map((_, i) => `<i class="${i === 0 ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="q-text" id="qText">${esc(qs[0].q)}</div>
+      <p class="q-sub" id="qSub" ${qs[0].hint ? '' : 'hidden'}>${esc(qs[0].hint)}</p>`;
+  }
+
+  function showQuestion(el, i) {
+    const qs = questions();
+    const x = qs[i];
+    $('#qNum', el).textContent = `Question ${i + 1} of ${qs.length}`;
+    const t = $('#qText', el);
+    t.classList.remove('swap'); void t.offsetWidth; t.classList.add('swap');
+    t.textContent = x.q;
+    const sub = $('#qSub', el); sub.textContent = x.hint || ''; sub.hidden = !x.hint;
+    el.querySelectorAll('.q-dots i').forEach((d, j) => { d.classList.toggle('on', j <= i); });
+  }
+
   function recordScreen(state) {
     const c = S.campaign;
     const limit = c.seconds;
     const review = state === 'review';
-    const hint = review ? 'Happy with it? Use this video, or record it again.'
+    const qmode = questions().length > 0;
+    const hint = review ? (qmode ? 'Tap a question to jump to that answer. Happy with it? Use this video, or record it again.' : 'Happy with it? Use this video, or record it again.')
+      : qmode ? `One take, up to ${limitLabel(limit)}. Answer each question, then tap Next question. Pause for a breath between answers; we'll cut there.`
       : `Up to ${limitLabel(limit)}, after a 3-2-1 countdown. Talk as long as you like within that; we'll trim it.`;
-    const el = show('record', `<div class="stage">
+    const el = show('record', `<div class="stage${qmode ? ' qmode' : ''}">
       <div class="camera" id="cam">
         <video id="live" autoplay muted playsinline></video>${review ? '' : guideHtml}
         <div class="timer" id="timer" hidden>
@@ -550,11 +592,11 @@
         <div class="turn-warn" id="turnWarn" hidden>${S.orient === 'vertical' ? 'Turn your phone back upright' : 'Turn your phone back sideways'}</div>
         ${state === 'ready' ? '<div class="cam-note">Tip: look at the camera lens, not the screen</div>' : ''}
       </div>
-      <div class="card">
-        <div class="q-meta">${esc(c.name)}</div>
+      <div class="card${qmode ? ' qcard' : ''}">
+        ${qmode ? questionCard(review) : `<div class="q-meta">${esc(c.name)}</div>
         <div class="q-text">${esc(c.prompt)}</div>
-        ${(c.points || []).filter(Boolean).length ? `<ul class="points">${c.points.filter(Boolean).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
-        <p class="q-hint">${esc(hint)}</p>
+        ${(c.points || []).filter(Boolean).length ? `<ul class="points">${c.points.filter(Boolean).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}`}
+        <p class="q-hint" id="qHint">${esc(hint)}</p>
         <div class="controls" id="controls"></div>
       </div></div>`);
     applyLayout();
@@ -575,6 +617,9 @@
         el.querySelector('.stage').classList.toggle('tall', tall);
       }, { once: true });
       video.play().catch(() => {});
+      el.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => {
+        video.currentTime = Number(b.dataset.jump) || 0; video.play().catch(() => {});
+      }));
       controls.innerHTML = `<button class="btn btn-primary" id="use">Use this video ${ARROW}</button>
         <button class="btn btn-ghost" id="redo">Re-record</button>`;
       $('#use', el).addEventListener('click', useTake);
@@ -632,6 +677,8 @@
     }
     rec.ondataavailable = (e) => { if (e.data && e.data.size) S.parts.push(e.data); };
     try { rec.start(); } catch (e) { return null; }
+    S.recAt = performance.now();
+    S.marks = [];
     const s = S.stream.getVideoTracks()[0].getSettings ? S.stream.getVideoTracks()[0].getSettings() : {};
     S.shape = s.width && s.height ? (s.height > s.width ? 'vertical' : 'horizontal') : (isPhone() && isPortrait() ? 'vertical' : 'horizontal');
     return rec;
@@ -666,10 +713,31 @@
     const secs = $('#secs', el);
     const timer = $('#timer', el);
     const controls = $('#controls', el);
-    controls.innerHTML = '<button class="btn btn-rec btn-stop" id="stop" disabled><span class="rec-dot"></span>Stop</button>';
+    const qs = questions();
+    let qi = 0;
+    const mark = (q) => S.marks.push({ q, t: Math.max(0, Math.round((performance.now() - S.recAt) / 100) / 10) });
+    if (qs.length) {
+      mark(1);
+      controls.innerHTML = `<button class="btn btn-primary" id="next" disabled>${qs.length > 1 ? 'Next question' : 'Finish'} ${ARROW}</button>
+        <button class="btn btn-rec btn-stop" id="stop" disabled><span class="rec-dot"></span>Stop</button>`;
+      $('#qHint', el).textContent = 'Answer in your own words. Pause for a breath before tapping Next question.';
+    } else {
+      controls.innerHTML = '<button class="btn btn-rec btn-stop" id="stop" disabled><span class="rec-dot"></span>Stop</button>';
+    }
     const stopBtn = $('#stop', el);
-    S.timers.push(setTimeout(() => { stopBtn.disabled = false; }, 2000));
+    const nextBtn = $('#next', el);
+    S.timers.push(setTimeout(() => { stopBtn.disabled = false; if (nextBtn) nextBtn.disabled = false; }, 2000));
     stopBtn.addEventListener('click', stop);
+    if (nextBtn) nextBtn.addEventListener('click', () => {
+      if (nextBtn.disabled || stopping) return;
+      if (qi >= qs.length - 1) return stop();
+      qi++;
+      mark(qi + 1);
+      showQuestion(el, qi);
+      if (qi === qs.length - 1) nextBtn.innerHTML = `Finish ${ARROW}`;
+      nextBtn.disabled = true; // no double taps
+      S.timers.push(setTimeout(() => { if (!stopping) nextBtn.disabled = false; }, 1500));
+    });
     updateRotate();
 
     // A plain interval (not animation frames, which phones pause when the screen dims)
@@ -693,6 +761,7 @@
       // Post-roll: keep recording a beat so the last word isn't clipped
       stopBtn.disabled = true;
       stopBtn.innerHTML = '<span class="rec-dot"></span>Saving the ending…';
+      if (nextBtn) nextBtn.disabled = true;
       setTimeout(() => {
         if (rec.state !== 'inactive') { try { rec.stop(); } catch (e) {} }
         keepAwake(false);
@@ -713,7 +782,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && wakeWanted) keepAwake(true); });
 
   async function useTake() {
-    const item = { blob: S.blob, mime: S.mime, ext: S.ext, shape: S.shape };
+    const item = { blob: S.blob, mime: S.mime, ext: S.ext, shape: S.shape, marks: questions().length ? S.marks.slice() : [] };
     if (!enqueue(item)) return withCamera(() => recordScreen('ready'));
     if (S.localUrl) URL.revokeObjectURL(S.localUrl);
     S.localUrl = URL.createObjectURL(S.blob);
@@ -756,7 +825,7 @@
     }
     const el = show('done', `<div class="center done stagger">
       <div class="burst"><div class="tick">${S.redoAsk ? '🔁' : '✓'}</div></div>
-      <p class="eyebrow">${esc(c.name)}</p>
+      <p class="eyebrow">${esc(c.name)}${c.title ? ` · ${esc(c.title)}` : ''}</p>
       <h1>${title}</h1>
       <p class="lede">${lede}</p>
       ${S.redoAsk && S.redoAsk.note ? `<div class="notice ask">“${esc(S.redoAsk.note)}”</div>` : ''}
@@ -819,7 +888,7 @@
   document.addEventListener('keydown', (e) => {
     if (S.screen !== 'record' || e.target.closest('input, textarea')) return;
     if (e.code === 'Space') {
-      const b = $('#rec') || $('#stop:not([disabled])');
+      const b = $('#rec') || $('#next:not([disabled])') || $('#stop:not([disabled])');
       if (b) { e.preventDefault(); b.click(); }
     }
   });
@@ -830,7 +899,7 @@
       return errorScreen('Use your personal link', "Open the <b>Record</b> link from your email or calendar invite. It's unique to you.");
     }
     try {
-      S.who = await withRetry(() => api('start', { o: params.get('o') || '' }), 3);
+      S.who = await withRetry(() => api('start', { o: params.get('o') || '', c: params.get('c') || '', p: params.get('p') || '' }), 3);
     } catch (err) {
       return errorScreen("We couldn't open your video page", esc(err.message || 'Check your connection and reload the page.'));
     }
@@ -838,7 +907,7 @@
     S.orient = S.who.orientation || 'either';
     S.hasTake = !!S.who.take;
     S.redoAsk = S.who.redo || null;
-    $('#brandTag').textContent = S.campaign.name;
+    $('#brandTag').textContent = S.campaign.title || S.campaign.name;
     document.title = 'Record Your Video · ' + S.campaign.name;
     await resumePending();
     if (S.hasTake || S.queue.length || S.who.received) return doneScreen(true);

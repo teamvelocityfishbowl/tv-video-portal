@@ -21,9 +21,10 @@
 const CONFIG = {
   SHEET_NAME: 'People',
   CAMPAIGN_SHEET: 'Campaigns',
+  LIBRARY_SHEET: 'Prompt Library',
 
   // The recording page on GitHub Pages. Fill in after publishing the repo (Settings → Pages).
-  RECORDER_URL: 'https://YOUR-GITHUB-ACCOUNT.github.io/tv-video-portal/',
+  RECORDER_URL: 'https://teamvelocityfishbowl.github.io/tv-video-portal/',
 
   // Google Drive folder (in this account's Drive) where videos are saved, one subfolder per campaign.
   DRIVE_FOLDER_NAME: 'Team Velocity Videos',
@@ -56,6 +57,7 @@ const COL = {
   COMPANY: 'Company',
   CAMPAIGN: 'Campaign',
   ORIENT: 'Orientation',
+  PROMPT: 'Custom Prompt',
   DATE: 'Record By',
   STATUS: 'Status',
   SENT: 'Invited',
@@ -63,6 +65,7 @@ const COL = {
   REMINDERS: 'Reminders Sent',
   LAST: 'Last Reminder',
   VIDEO: 'Video',
+  TIMES: 'Question Times',
   EVENT_ID: 'Event ID',
   TOKEN: 'Link Token',
 };
@@ -71,10 +74,12 @@ const CAMP = {
   NAME: 'Campaign',
   PROMPT: 'Prompt',
   POINTS: 'Talking Points',
+  QUESTIONS: 'Questions',
   SECONDS: 'Time Limit (sec)',
   ORIENT: 'Default Orientation',
   CLOSES: 'Closes',
   FOLDER: 'Drive Folder',
+  PREVIEW: 'Preview',
 };
 
 const ORIENTATIONS = ['Horizontal', 'Vertical', 'Either'];
@@ -113,6 +118,7 @@ const LAYOUT = [
   [COL.COMPANY,   'people', 160],
   [COL.CAMPAIGN,  'schedule', 200],
   [COL.ORIENT,    'schedule', 115],
+  [COL.PROMPT,    'schedule', 240],
   [COL.DATE,      'schedule', 140],
   [COL.STATUS,    'track', 170],
   [COL.SENT,      'track', 100],
@@ -120,20 +126,60 @@ const LAYOUT = [
   [COL.REMINDERS, 'track', 105],
   [COL.LAST,      'track', 115],
   [COL.VIDEO,     'track', 110],
+  [COL.TIMES,     'track', 300],
   [COL.EVENT_ID,  'track', 100],
   [COL.TOKEN,     'track', 100],
 ];
 
 const CAMP_LAYOUT = [
-  [CAMP.NAME, 220], [CAMP.PROMPT, 380], [CAMP.POINTS, 300], [CAMP.SECONDS, 120],
-  [CAMP.ORIENT, 150], [CAMP.CLOSES, 120], [CAMP.FOLDER, 120],
+  [CAMP.NAME, 220], [CAMP.PROMPT, 380], [CAMP.POINTS, 300], [CAMP.QUESTIONS, 380], [CAMP.SECONDS, 120],
+  [CAMP.ORIENT, 150], [CAMP.CLOSES, 120], [CAMP.FOLDER, 120], [CAMP.PREVIEW, 110],
 ];
 
-const SEED_CAMPAIGN = [
-  'Employee Awards 2026',
-  'Congratulations! In your own words, tell us what this award means to you and who helped you get here.',
-  'Your name and your role at Team Velocity\nA moment from this year you are proud of\nWho you want to thank',
-  120, 'Either', '', '',
+// The campaigns every sheet starts with. Set up / restyle adds any that are missing (by name) and never
+// overwrites one you've edited. Name | Prompt | Talking Points | Time Limit | Default Orientation
+const SEED_CAMPAIGNS = [
+  ['Employee Awards 2026',
+   'Thanks for helping us celebrate this year\'s award winners! Answer each question in your own words.',
+   '',
+   600, 'Either'],
+  ['Dealer Testimonial',
+   'In your own words, what has working with Team Velocity meant for {company}?',
+   'Your name, title and dealership\nWhat things looked like before Team Velocity\nA result or moment that stood out\nWhat you would tell another dealer thinking about us',
+   120, 'Vertical'],
+];
+const SEED_CAMPAIGN = SEED_CAMPAIGNS[0];
+// Old campaign names that Set up / restyle renames automatically (People rows + Drive folder follow).
+const LEGACY_CAMPAIGNS = { 'employee of the year 2026': 'Employee Awards 2026' };
+
+// Prompt Library: saved prompts you can pick per person from the People tab's Custom Prompt dropdown.
+// Add your own rows any time. Setup adds these starters if they're missing and never overwrites edits.
+// Preset name | For campaign (just a label) | Prompt | Talking Points | Questions
+// Questions (one per line) turn on question mode: one take, one question on screen at a time, a
+// "Next question" button, and a list of when each question starts (the "Question Times" column).
+// Add " | hint" after a question for a small hint under it.
+const LIB = { NAME: 'Preset', FOR: 'For Campaign', PROMPT: 'Prompt', POINTS: 'Talking Points', QUESTIONS: 'Questions', PREVIEW: 'Preview' };
+const LIB_LAYOUT = [[LIB.NAME, 190], [LIB.FOR, 170], [LIB.PROMPT, 300], [LIB.POINTS, 240], [LIB.QUESTIONS, 420], [LIB.PREVIEW, 110]];
+const CORE_VALUES_HINT = 'Teamwork · Empower · Accountability · Mutual Respect · Serve';
+const awardQuestions_ = why => [
+  'What makes this person a great team member?',
+  why,
+  'What do you admire most about this person?',
+  'What is your fondest memory of this person?',
+  'Which of our core values does this person display? | ' + CORE_VALUES_HINT,
+  'What song, motto or character best describes this person?',
+].join('\n');
+const AWARD_INTRO = 'Take your time and talk naturally. Tap Next question whenever you\'re ready to move on.';
+const SEED_PRESETS = [
+  ['Employee of the Year', 'Employee Awards 2026', AWARD_INTRO, '',
+   awardQuestions_('Why should this person be Employee of the Year?')],
+  ['Junkyard Dog', 'Employee Awards 2026', AWARD_INTRO, '',
+   awardQuestions_('Why should this person receive the Junkyard Dog Award?')],
+  ['Unsung Hero', 'Employee Awards 2026', AWARD_INTRO, '',
+   awardQuestions_('Why should this person be the Unsung Hero?')],
+  ['Dealer: before and after', 'Dealer Testimonial',
+   'What changed at {company} after you started working with Team Velocity?',
+   'Your name, title and dealership\nWhat was hard before\nWhat is different now\nOne result you are proud of', ''],
 ];
 
 // ------------------------------------------------------------
@@ -148,6 +194,12 @@ function onOpen() {
     .addItem('Show recording link for selected row', 'showSelectedLink')
     .addItem('Mark selected row(s) as received', 'markSelectedReceived')
     .addItem('🔁 Ask selected person for a new take…', 'showRequestRedo')
+    .addSubMenu(SpreadsheetApp.getUi().createMenu('🗄️ Archive')
+      .addItem('Archive selected row(s)', 'archiveSelected')
+      .addItem('Archive everyone whose video is in', 'archiveReceived')
+      .addItem('Archive a whole campaign…', 'archiveCampaign')
+      .addSeparator()
+      .addItem('Restore selected row(s) from the Archive tab', 'restoreSelected'))
     .addSeparator()
     .addItem('Turn on daily reminders', 'installDailyTrigger')
     .addItem('Turn off daily reminders', 'turnOffReminders')
@@ -168,11 +220,14 @@ function onOpen() {
 function setupColumns() {
   if (!checkSender_()) return;
   ensureTabs_();
+  const seeded = seedCampaigns_().concat(seedLibrary_());
   styleCampaigns_();
+  styleLibrary_();
+  styleArchive_();
   styleSheet_();
-  const fixed = repairLinks_();
-  if (fixed.length) SpreadsheetApp.getUi().alert('🎬 Cleaned up leftovers from cleared rows', fixed.join('\n'), SpreadsheetApp.getUi().ButtonSet.OK);
-  toast_('Sheet is set up. Edit the prompt on the Campaigns tab, add people, tick Send?, then 🎬 Video Portal → Send invites.');
+  const fixed = seeded.concat(repairLinks_());
+  if (fixed.length) SpreadsheetApp.getUi().alert('🎬 Sheet updated', fixed.join('\n'), SpreadsheetApp.getUi().ButtonSet.OK);
+  toast_('Sheet is set up. Prompts live on the Campaigns tab (edits go live right away; 👀 Preview to check). Add people, tick Send?, then 🎬 Video Portal → Send invites.');
 }
 
 /** Makes the People and Campaigns tabs (renaming a fresh sheet's "Sheet1"). */
@@ -187,17 +242,174 @@ function ensureTabs_() {
   if (!camp) {
     camp = ss.insertSheet(CONFIG.CAMPAIGN_SHEET, 1);
     camp.getRange(1, 1, 1, CAMP_LAYOUT.length).setValues([CAMP_LAYOUT.map(c => c[0])]);
-    camp.getRange(2, 1, 1, SEED_CAMPAIGN.length).setValues([SEED_CAMPAIGN]);
   }
   const people = ss.getSheetByName(CONFIG.SHEET_NAME);
   if (people.getLastRow() === 0) people.getRange(2, 1, 1, LAYOUT.length).setValues([LAYOUT.map(c => c[0])]);
   ss.setActiveSheet(people);
 }
 
-function styleCampaigns_() {
+/**
+ * Makes sure the standard campaigns exist (Employee Awards 2026, Dealer Testimonial), adding any that are
+ * missing at the bottom. Never touches a campaign that's already there, so your prompt edits are safe.
+ * Also renames old campaign names (see LEGACY_CAMPAIGNS) everywhere they're used. Returns what it did.
+ */
+function seedCampaigns_() {
+  const done = [];
   const sh = SpreadsheetApp.getActive().getSheetByName(CONFIG.CAMPAIGN_SHEET);
   let map = headerMapAt_(sh, 1);
   CAMP_LAYOUT.forEach(([h]) => { if (map[norm_(h)] === undefined) { sh.getRange(1, sh.getLastColumn() + 1).setValue(h); map = headerMapAt_(sh, 1); } });
+  const nameCol = map[norm_(CAMP.NAME)] + 1;
+  const last = sh.getLastRow();
+  const names = last >= 2 ? sh.getRange(2, nameCol, last - 1, 1).getValues().map(r => String(r[0] || '').trim()) : [];
+  const has = n => names.some(x => norm_(x) === norm_(n));
+  names.forEach((n, i) => {
+    const to = LEGACY_CAMPAIGNS[norm_(n)];
+    if (!to || has(to)) return;
+    sh.getRange(i + 2, nameCol).setValue(to);
+    names[i] = to;
+    const moved = renameCampaign_(n, to);
+    done.push('Renamed campaign "' + n + '" → "' + to + '"' + (moved ? ' (' + moved + ' People row(s) and the Drive folder updated)' : ''));
+  });
+  SEED_CAMPAIGNS.forEach(seed => {
+    if (has(seed[0])) return;
+    let lastUsed = -1;
+    names.forEach((n, i) => { if (n) lastUsed = i; });
+    const row = lastUsed + 3;
+    [CAMP.NAME, CAMP.PROMPT, CAMP.POINTS, CAMP.SECONDS, CAMP.ORIENT].forEach((h, i) => sh.getRange(row, map[norm_(h)] + 1).setValue(seed[i]));
+    while (names.length < row - 1) names.push('');
+    names[row - 2] = seed[0];
+    if (last >= 2) done.push('Added the "' + seed[0] + '" campaign (edit its prompt on the Campaigns tab)');
+  });
+  return done;
+}
+
+/** Points People rows and the campaign's Drive folder at a campaign's new name. Returns rows changed. */
+function renameCampaign_(from, to) {
+  let n = 0;
+  try {
+    rows_(getSheet_()).forEach(r => { if (norm_(r.get(COL.CAMPAIGN)) === norm_(from)) { r.set(COL.CAMPAIGN, to); n++; } });
+  } catch (err) { /* People tab not set up yet */ }
+  const props = PropertiesService.getScriptProperties();
+  const oldKey = 'CFOLDER_' + norm_(safeName_(from)), newKey = 'CFOLDER_' + norm_(safeName_(to));
+  const id = props.getProperty(oldKey);
+  if (id && !props.getProperty(newKey)) {
+    try { DriveApp.getFolderById(id).setName(safeName_(to)); props.setProperty(newKey, id); props.deleteProperty(oldKey); } catch (err) {}
+  }
+  try { const c = CacheService.getScriptCache(); rows_(getSheet_()).forEach(r => c.remove('who_' + String(r.get(COL.TOKEN) || ''))); } catch (e) {}
+  return n;
+}
+
+const QUESTIONS_NOTE = 'Optional. One question per line. Filling this in turns on question mode:\n' +
+  '• one continuous take (up to the campaign\'s time limit)\n' +
+  '• one question on screen at a time, with a "Next question" button\n' +
+  '• the People tab\'s Question Times column shows when each answer starts, for cutting\n\n' +
+  'Add " | hint" after a question to show a small hint under it, e.g.\n' +
+  'Which of our core values does this person display? | Teamwork · Empower · Accountability · Mutual Respect · Serve';
+
+/** Adds any missing headers (row 1) and puts columns in the layout's order. Safe on tabs without merges. */
+function orderColumns_(sh, layout) {
+  let map = headerMapAt_(sh, 1);
+  layout.forEach(([h]) => { if (map[norm_(h)] === undefined) { sh.getRange(1, Math.max(sh.getLastColumn(), 0) + 1).setValue(h); map = headerMapAt_(sh, 1); } });
+  layout.forEach(([h], i) => { const cur = headerMapAt_(sh, 1)[norm_(h)] + 1; if (cur !== i + 1) sh.moveColumns(sh.getRange(1, cur), i + 1); });
+}
+
+/** "Question? | hint" lines → [{q, hint}] */
+function parseQuestions_(text) {
+  return String(text || '').split(/\r?\n/).map(line => {
+    const parts = line.replace(/^\s*(\d+[.)]|[-•*])\s*/, '').split(' | ');
+    return { q: parts[0].trim(), hint: parts.slice(1).join(' | ').trim() };
+  }).filter(x => x.q).slice(0, 20);
+}
+
+/** Makes the Prompt Library tab and adds any starter presets that are missing. Returns what it did. */
+function seedLibrary_() {
+  const done = [];
+  const ss = SpreadsheetApp.getActive();
+  let sh = ss.getSheetByName(CONFIG.LIBRARY_SHEET);
+  const isNew = !sh;
+  if (!sh) {
+    const camp = ss.getSheetByName(CONFIG.CAMPAIGN_SHEET);
+    sh = ss.insertSheet(CONFIG.LIBRARY_SHEET, camp ? camp.getIndex() : ss.getNumSheets());
+    sh.getRange(1, 1, 1, LIB_LAYOUT.length).setValues([LIB_LAYOUT.map(c => c[0])]);
+  }
+  let map = headerMapAt_(sh, 1);
+  LIB_LAYOUT.forEach(([h]) => { if (map[norm_(h)] === undefined) { sh.getRange(1, sh.getLastColumn() + 1).setValue(h); map = headerMapAt_(sh, 1); } });
+  const nameCol = map[norm_(LIB.NAME)] + 1;
+  const last = sh.getLastRow();
+  const names = last >= 2 ? sh.getRange(2, nameCol, last - 1, 1).getValues().map(r => String(r[0] || '').trim()) : [];
+  SEED_PRESETS.forEach(seed => {
+    if (names.some(n => norm_(n) === norm_(seed[0]))) return;
+    let lastUsed = -1;
+    names.forEach((n, i) => { if (n) lastUsed = i; });
+    const row = lastUsed + 3;
+    [LIB.NAME, LIB.FOR, LIB.PROMPT, LIB.POINTS, LIB.QUESTIONS].forEach((h, i) => sh.getRange(row, map[norm_(h)] + 1).setValue(seed[i]));
+    while (names.length < row - 1) names.push('');
+    names[row - 2] = seed[0];
+    if (!isNew) done.push('Added the "' + seed[0] + '" preset to the Prompt Library');
+  });
+  if (isNew) done.push('Added a Prompt Library tab with starter presets. Pick them per person in the People tab\'s Custom Prompt column.');
+  return done;
+}
+
+function styleLibrary_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(CONFIG.LIBRARY_SHEET);
+  if (!sh) return;
+  orderColumns_(sh, LIB_LAYOUT);
+  const map = headerMapAt_(sh, 1);
+  const rows = Math.max(sh.getMaxRows(), 50);
+  if (sh.getMaxRows() < rows) sh.insertRowsAfter(sh.getMaxRows(), rows - sh.getMaxRows());
+  sh.setHiddenGridlines(true);
+  sh.setTabColor(THEME.TEAL);
+  sh.setFrozenRows(1);
+  sh.getRange(1, 1, rows, LIB_LAYOUT.length).setFontFamily(THEME.FONT).setFontSize(10).setVerticalAlignment('top').setFontColor(THEME.NAVY);
+  sh.getRange(1, 1, 1, LIB_LAYOUT.length).setBackground(THEME.NAVY).setFontColor('#FFFFFF').setFontWeight('bold').setVerticalAlignment('middle');
+  sh.setRowHeight(1, 38);
+  LIB_LAYOUT.forEach(([h, w]) => sh.setColumnWidth(map[norm_(h)] + 1, w));
+  const col = h => sh.getRange(2, map[norm_(h)] + 1, rows - 1, 1);
+  col(LIB.NAME).setFontWeight('bold');
+  col(LIB.PROMPT).setWrap(true);
+  col(LIB.POINTS).setWrap(true);
+  col(LIB.QUESTIONS).setWrap(true);
+  const camp = SpreadsheetApp.getActive().getSheetByName(CONFIG.CAMPAIGN_SHEET);
+  if (camp) col(LIB.FOR).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInRange(camp.getRange('A2:A'), true).setAllowInvalid(true).build());
+  sh.getBandings().forEach(b => b.remove());
+  sh.getRange(2, 1, rows - 1, LIB_LAYOUT.length).applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY, false, false)
+    .setFirstRowColor('#FFFFFF').setSecondRowColor(THEME.BAND);
+  const note = (h, t) => sh.getRange(1, map[norm_(h)] + 1).setNote(t);
+  note(LIB.NAME, 'Saved prompts you can reuse. Add a row to make a new preset.\n\nTo use one: on the People tab, pick it in that person\'s Custom Prompt dropdown.\n\nRenaming a preset? Re-pick it for anyone already using it.');
+  note(LIB.FOR, 'Optional label to remind you which campaign this preset is for. It doesn\'t limit where you use it.');
+  note(LIB.PROMPT, 'The question shown big on the recording page and in emails. {first} and {company} work here.\n\nLive: edits show up the next time anyone using this preset opens their link.');
+  note(LIB.POINTS, 'Optional. One per line, shown as bullet points.');
+  note(LIB.QUESTIONS, QUESTIONS_NOTE);
+  note(LIB.PREVIEW, 'Opens the recording page with this preset (demo mode: nothing is tracked).');
+  const base = String(CONFIG.RECORDER_URL).replace(/[?#].*$/, '').replace(/\/?$/, '/') + '?t=' + DEMO_TOKEN;
+  const A = columnLetter_(map[norm_(LIB.NAME)] + 1), B = columnLetter_(map[norm_(LIB.FOR)] + 1);
+  const formulas = [];
+  for (let r = 2; r <= rows; r++) {
+    formulas.push(['=IF($' + A + r + '="","",HYPERLINK("' + base + '&p="&ENCODEURL($' + A + r + ')&IF($' + B + r + '="","","&c="&ENCODEURL($' + B + r + ')),"👀 Preview"))']);
+  }
+  col(LIB.PREVIEW).setFormulas(formulas).setHorizontalAlignment('center').setFontWeight('bold');
+}
+
+/** All presets on the Prompt Library tab. */
+function presets_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(CONFIG.LIBRARY_SHEET);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const map = headerMapAt_(sh, 1);
+  if (map[norm_(LIB.NAME)] === undefined) return [];
+  const get = (v, h) => map[norm_(h)] === undefined ? '' : v[map[norm_(h)]];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues().map(v => ({
+    name: String(get(v, LIB.NAME) || '').trim(),
+    prompt: String(get(v, LIB.PROMPT) || '').trim(),
+    points: String(get(v, LIB.POINTS) || '').split(/\r?\n/).map(x => x.replace(/^[-•*\s]+/, '').trim()).filter(Boolean),
+    questions: parseQuestions_(get(v, LIB.QUESTIONS)),
+  })).filter(x => x.name && (x.prompt || x.questions.length));
+}
+
+function styleCampaigns_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(CONFIG.CAMPAIGN_SHEET);
+  orderColumns_(sh, CAMP_LAYOUT);
+  let map = headerMapAt_(sh, 1);
   const rows = Math.max(sh.getMaxRows(), 30);
   if (sh.getMaxRows() < rows) sh.insertRowsAfter(sh.getMaxRows(), rows - sh.getMaxRows());
   sh.setHiddenGridlines(true);
@@ -211,6 +423,7 @@ function styleCampaigns_() {
   col(CAMP.NAME).setFontWeight('bold');
   col(CAMP.PROMPT).setWrap(true);
   col(CAMP.POINTS).setWrap(true);
+  col(CAMP.QUESTIONS).setWrap(true);
   col(CAMP.SECONDS).setNumberFormat('0').setHorizontalAlignment('center');
   col(CAMP.ORIENT).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(ORIENTATIONS, true).setAllowInvalid(false).build());
   col(CAMP.CLOSES).setNumberFormat('ddd m/d/yyyy').setDataValidation(SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(true).build());
@@ -218,16 +431,26 @@ function styleCampaigns_() {
   sh.getRange(2, 1, rows - 1, CAMP_LAYOUT.length).applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY, false, false)
     .setFirstRowColor('#FFFFFF').setSecondRowColor(THEME.BAND);
   const note = (h, t) => sh.getRange(1, map[norm_(h)] + 1).setNote(t);
-  note(CAMP.NAME, 'One row per video project. The name becomes the Drive folder and shows at the top of the recording page. People pick a campaign on the People tab.');
-  note(CAMP.PROMPT, 'What you want them to talk about. Shown big on the recording page and in the invite.');
-  note(CAMP.POINTS, 'Optional. One per line. Shown as bullet points under the prompt.');
-  note(CAMP.SECONDS, 'Recording cap in seconds. 120 = 2 minutes. They can stop earlier.');
+  note(CAMP.NAME, 'One row per video project. The name becomes the Drive folder and shows at the top of the recording page. People pick a campaign on the People tab.\n\nRenaming one? Re-pick the new name in the People tab\'s Campaign column too.');
+  note(CAMP.PROMPT, 'What you want them to talk about. Shown big on the recording page and in every email.\n\n✏️ Edits are LIVE: the recording page shows the new text the next time anyone opens their link, and every email sent after that uses it. No redeploy needed. Click 👀 Preview to check it.\n\nPersonalize with:\n{first} = their first name\n{company} = their Company column\ne.g. "What has working with Team Velocity meant for {company}?"');
+  note(CAMP.POINTS, 'Optional. One per line. Shown as bullet points under the prompt. {first} and {company} work here too.');
+  note(CAMP.PREVIEW, 'Opens the recording page exactly as people will see this campaign (demo mode: nothing is tracked, test videos go to _Demo Recordings). Edit the prompt, then click again.');
+  // 👀 Preview: a live link per campaign row (updates as you type a name or change the orientation)
+  const base = String(CONFIG.RECORDER_URL).replace(/[?#].*$/, '').replace(/\/?$/, '/') + '?t=' + DEMO_TOKEN;
+  const A = columnLetter_(map[norm_(CAMP.NAME)] + 1), E = columnLetter_(map[norm_(CAMP.ORIENT)] + 1);
+  const formulas = [];
+  for (let r = 2; r <= rows; r++) {
+    formulas.push(['=IF($' + A + r + '="","",HYPERLINK("' + base + '&c="&ENCODEURL($' + A + r + ')&IF($' + E + r + '="","","&o="&LOWER($' + E + r + ')),"👀 Preview"))']);
+  }
+  col(CAMP.PREVIEW).setFormulas(formulas).setHorizontalAlignment('center').setFontWeight('bold');
+  note(CAMP.SECONDS, 'Recording cap in seconds. 120 = 2 minutes, 600 = 10 minutes (the most). They can stop earlier.');
+  note(CAMP.QUESTIONS, QUESTIONS_NOTE);
   note(CAMP.ORIENT, 'Used when a person\'s own Orientation is blank.\nHorizontal = landscape (laptop or phone sideways)\nVertical = portrait (phone upright)\nEither = whatever they have');
   note(CAMP.CLOSES, 'Optional. After this day, people who already sent a video can watch it but not record a new take (unless you ask them for one).');
   note(CAMP.FOLDER, 'Filled in automatically when the first video arrives.');
 }
 
-/** Columns, colors, checkboxes and the banner, for everyone listed + 25 spare rows. Safe to re-run. */
+/** Columns, colors, checkboxes and the banner for 200 rows (or everyone listed + 25 spare). Safe to re-run. */
 function styleSheet_() {
   const sh = getSheet_();
   const ss = SpreadsheetApp.getActive();
@@ -235,6 +458,9 @@ function styleSheet_() {
   ss.setRecalculationInterval(SpreadsheetApp.RecalculationInterval.HOUR); // keeps the status banner fresh
   if (headerRow_(sh) === 1) { sh.insertRowBefore(1); } // make room for the status banner
   const HR = headerRow_(sh);
+  // Unmerge the banner first: Sheets won't move a column (e.g. a newly added one) across merged cells.
+  // buildBanner_ below puts it back together.
+  sh.getRange(1, 1, 1, Math.max(sh.getMaxColumns(), 1)).breakApart();
 
   let map = headerMap_(sh);
   LAYOUT.forEach(([h]) => {
@@ -252,7 +478,7 @@ function styleSheet_() {
   const letter = h => columnLetter_(c(h));
 
   const named = rows_(sh);
-  const lastRow = (named.length ? named[named.length - 1].row : HR) + SPARE_ROWS;
+  const lastRow = Math.max(HR + START_ROWS, (named.length ? named[named.length - 1].row : HR) + SPARE_ROWS);
   if (sh.getMaxRows() < lastRow) sh.insertRowsAfter(sh.getMaxRows(), lastRow - sh.getMaxRows());
   PropertiesService.getScriptProperties().setProperty('STYLED_TO', String(lastRow));
   const first = HR + 1;
@@ -307,6 +533,12 @@ function styleSheet_() {
   sh.getRange(HR, c(COL.DATE)).setNote('The day you need their video by. They get an all-day calendar event + a morning email that day, and can record anytime before. Leave it blank and Send will ask for one date for everyone ticked.');
   sh.getRange(HR, c(COL.ORIENT)).setNote('How they should hold the camera.\nHorizontal = landscape (laptop, or phone sideways)\nVertical = portrait (phone upright; on a computer they get a 9:16 box to stay inside)\nEither = whatever they have\nBlank = the campaign\'s Default Orientation.\n\nOn phones, the recording page won\'t start until the phone is held the right way.');
   sh.getRange(HR, c(COL.CAMPAIGN)).setNote('Which video project they\'re recording for. Pick from the Campaigns tab (prompt, time limit, default orientation live there).');
+  col(COL.PROMPT).setWrap(false);
+  const lib = SpreadsheetApp.getActive().getSheetByName(CONFIG.LIBRARY_SHEET);
+  if (lib) col(COL.PROMPT).setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInRange(lib.getRange('A2:A'), true).setAllowInvalid(true)
+    .setHelpText('Pick a preset from the Prompt Library tab, or type your own prompt (first line = prompt, extra lines = bullet points). Blank = the campaign\'s prompt.').build());
+  sh.getRange(HR, c(COL.PROMPT)).setNote('Optional. Gives just this person their own prompt instead of the campaign\'s.\n\n▾ Pick a preset from the dropdown (they live on the Prompt Library tab, add your own there), or type your own.\nFirst line = the prompt; any extra lines (Ctrl/⌘+Enter) = bullet points.\n{first} and {company} work here too.\n\ne.g. for a manager: "Tell us why Maria Lopez earned Rookie of the Year."\n\nLive: shows the next time they open their link.');
   sh.getRange(HR, c(COL.COMPANY)).setNote('Optional. Added to their file name (e.g. "Pat Lee - Sunrise Toyota.mp4"). Handy for dealer testimonials.');
 
   const S = letter(COL.STATUS);
@@ -337,11 +569,12 @@ function styleSheet_() {
   rows_(sh).forEach(r => { if (!r.get(COL.STATUS)) r.set(COL.STATUS, STATUS.NOT_INVITED); });
 }
 
-const SPARE_ROWS = 25;
+const START_ROWS = 200; // the People tab is always ready for at least this many people
+const SPARE_ROWS = 25;  // ...and always keeps this many styled rows free below the last person
 
 /** Row 1 banner: title + live status (reminders on/off, videos received). */
 function buildBanner_(sh, c, letter, first) {
-  const lastVisible = c(COL.VIDEO);
+  const lastVisible = c(COL.TIMES);
   const stampCol = c(COL.EVENT_ID);
   const stamp = '$' + letter(COL.EVENT_ID) + '$1';
   sh.getRange(1, 1, 1, lastVisible).breakApart();
@@ -478,13 +711,14 @@ function orientOf_(r) {
 // ------------------------------------------------------------
 function showAddPerson() {
   const camps = campaigns_().map(cp => cp.name);
+  const presets = presets_().map(x => x.name);
   const html = `<!doctype html><html><head><base target="_top"><style>
     body{font-family:'Open Sans',Arial,sans-serif;margin:0;padding:18px 20px;color:${THEME.NAVY}}
     p.sub{margin:0 0 6px;color:#5b6b75;font-size:13px}
     label{display:block;font-size:12px;font-weight:700;margin:12px 0 4px;letter-spacing:.02em}
     label span{font-weight:400;color:#7a8a94}
-    input,select{width:100%;box-sizing:border-box;background:#fff;padding:9px 10px;border:1px solid #c9d7e1;border-radius:8px;font-size:14px;color:${THEME.NAVY}}
-    input:focus,select:focus{outline:2px solid ${THEME.AQUA};border-color:${THEME.TEAL}}
+    input,select,textarea{width:100%;font-family:inherit;box-sizing:border-box;background:#fff;padding:9px 10px;border:1px solid #c9d7e1;border-radius:8px;font-size:14px;color:${THEME.NAVY}}
+    input:focus,select:focus,textarea:focus{outline:2px solid ${THEME.AQUA};border-color:${THEME.TEAL}}
     .row{display:flex;gap:10px}.row>div{flex:1}
     .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
     button{border:0;border-radius:20px;padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer}
@@ -501,6 +735,13 @@ function showAddPerson() {
       <div><label>Orientation</label><select id="orient"><option value="">Campaign default</option>${ORIENTATIONS.map(o => `<option>${o}</option>`).join('')}</select></div>
       <div><label>Record by</label><input id="date" type="date"></div>
     </div>
+    <label>Prompt</label>
+    <select id="preset" onchange="document.getElementById('own').style.display=this.value==='__own'?'block':'none'">
+      <option value="">The campaign's prompt</option>
+      ${presets.length ? '<optgroup label="Prompt Library">' + presets.map(n => `<option>${esc_(n)}</option>`).join('') + '</optgroup>' : ''}
+      <option value="__own">✏️ Write my own…</option>
+    </select>
+    <textarea id="own" rows="2" style="display:none;margin-top:6px" placeholder="e.g. Tell us why Maria Lopez earned Rookie of the Year."></textarea>
     <div id="msg"></div>
     <div class="btns"><button class="cancel" onclick="google.script.host.close()">Cancel</button>
       <button class="go" id="go" onclick="submitForm()">Add person</button></div>
@@ -508,7 +749,7 @@ function showAddPerson() {
     function v(id){return document.getElementById(id).value.trim()}
     function submitForm(){
       const msg=document.getElementById('msg'), go=document.getElementById('go');
-      const data={name:v('name'),email:v('email'),company:v('company'),campaign:v('campaign'),orient:v('orient'),date:v('date')};
+      const data={name:v('name'),email:v('email'),company:v('company'),campaign:v('campaign'),orient:v('orient'),date:v('date'),custom:(v('preset')==='__own'?v('own'):v('preset'))};
       const missing=[['name','Name'],['email','Email'],['campaign','Campaign'],['date','Record by']].filter(f=>!data[f[0]]).map(f=>f[1]);
       if(missing.length){msg.className='err';msg.textContent='Please fill in: '+missing.join(', ')+'.';return}
       go.disabled=true;msg.className='';msg.textContent='Adding…';
@@ -517,9 +758,9 @@ function showAddPerson() {
         .withFailureHandler(function(e){go.disabled=false;msg.className='err';msg.textContent=/authoriz/i.test(e.message)?'Google ran this as a different signed-in account. Try again from an Incognito window signed in only as the sheet owner, or type the row straight into the sheet.':e.message})
         .addPerson(data);
     }
-    document.addEventListener('keydown',function(e){if(e.key==='Enter')submitForm()});
+    document.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target.tagName!=='TEXTAREA')submitForm()});
   </script></body></html>`;
-  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(460).setHeight(520), '🎬 Add a person');
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(460).setHeight(600), '🎬 Add a person');
 }
 
 /** Called from the dialog. Returns {ok, message}. */
@@ -535,8 +776,9 @@ function addPerson(data) {
   try {
     const sh = getSheet_();
     const existing = rows_(sh);
-    const dupe = existing.find(r => norm_(r.get(COL.EMAIL)) === norm_(email) && norm_(r.get(COL.CAMPAIGN)) === norm_(data.campaign));
-    if (dupe) return { ok: false, message: email + ' is already on the list for ' + data.campaign + ' (row ' + dupe.row + ').' };
+    const dupe = existing.find(r => norm_(r.get(COL.EMAIL)) === norm_(email) && norm_(r.get(COL.CAMPAIGN)) === norm_(data.campaign) &&
+      norm_(r.get(COL.PROMPT)) === norm_(data.custom));
+    if (dupe) return { ok: false, message: email + ' is already on the list for ' + data.campaign + (data.custom ? ' / ' + data.custom : '') + ' (row ' + dupe.row + ').' };
 
     const map = headerMap_(sh);
     if (map[norm_(COL.SEND)] === undefined) return { ok: false, message: 'Run ⚙️ Setup & troubleshooting → Set up / restyle sheet first.' };
@@ -555,6 +797,7 @@ function addPerson(data) {
     put(COL.COMPANY, String(data.company || '').trim());
     put(COL.CAMPAIGN, data.campaign);
     put(COL.ORIENT, data.orient || '');
+    if (map[norm_(COL.PROMPT)] !== undefined) put(COL.PROMPT, String(data.custom || '').trim().slice(0, 2000));
     const [y, m, d] = String(data.date).split('-').map(Number);
     put(COL.DATE, new Date(y, m - 1, d));
     put(COL.STATUS, STATUS.NOT_INVITED);
@@ -577,7 +820,7 @@ function addPerson(data) {
 function createInvite_(p) {
   const link = personalLink_(p);
   const cp = campaignFor_(p.campaign) || {};
-  const ev = CalendarApp.getDefaultCalendar().createAllDayEvent('🎬 Record your video: ' + (cp.name || 'Team Velocity'), p.day, {
+  const ev = CalendarApp.getDefaultCalendar().createAllDayEvent('🎬 Record your video: ' + videoLabel_(cp, promptFor_(p, cp)), p.day, {
     description: inviteText_(p, link),
     location: link,
     guests: p.email,
@@ -796,17 +1039,19 @@ function orientLine_(o) {
 
 function inviteText_(p, link) {
   const cp = campaignFor_(p.campaign) || {};
+  const pr = promptFor_(p, cp);
+  const qs = pr.questions || [];
   return [
     'Hi ' + p.first + '!',
     '',
-    'We\'d love a short video from you for ' + (cp.name || 'Team Velocity') + '. Please record it by ' + dayPhrase_(p.day) +
-      '. It takes about 5 minutes, and you can re-record as many times as you like.',
+    'We\'d love a short video from you for ' + videoLabel_(cp, pr) + '. Please record it by ' + dayPhrase_(p.day) +
+      '. ' + effort_(qs) + ', and you can re-record as many times as you like.',
     '',
     '▶ RECORD HERE: ' + link,
     '',
-    'Your prompt:',
-    cp.prompt || '',
-  ].concat((cp.points || []).map(x => '• ' + x)).concat([
+    qs.length ? 'Your questions (one shows on screen at a time while you record):' : 'Your prompt:',
+    qs.length ? null : pr.prompt,
+  ].concat(qs.length ? qs.map((x, i) => (i + 1) + '. ' + x.q) : pr.points.map(x => '• ' + x)).concat([
     '',
     'Before you start:',
     '• ' + orientLine_(p.orient),
@@ -820,6 +1065,10 @@ function inviteText_(p, link) {
   ]).filter(l => l !== null).join('\n');
 }
 
+/** "Employee Awards 2026: Junkyard Dog" when a preset is picked, else the campaign name. */
+function videoLabel_(cp, pr) { return (cp.name || 'Team Velocity') + (pr && pr.title ? ': ' + pr.title : ''); }
+function effort_(qs) { return qs && qs.length ? 'It\'s ' + qs.length + ' questions in one take, about 10 minutes' : 'It takes about 5 minutes'; }
+
 function secondsLabel_(s) { s = Number(s) || 120; return s % 60 === 0 ? (s / 60) + ' minute' + (s === 60 ? '' : 's') : s + ' seconds'; }
 
 function sendEmail_(p, kind, n) {
@@ -827,30 +1076,39 @@ function sendEmail_(p, kind, n) {
   const link = personalLink_(p);
   const btn = '<p><a href="' + link + '" style="background:#0090b2;color:#fff;padding:13px 24px;' +
     'border-radius:24px;text-decoration:none;font-weight:bold;display:inline-block;letter-spacing:.04em">▶ RECORD MY VIDEO</a></p>';
-  const prompt = cp.prompt ? '<div style="border-left:4px solid #0090b2;background:#f2f4f8;padding:12px 16px;margin:14px 0;color:#082642">' +
+  const pr = promptFor_(p, cp);
+  const qs = pr.questions || [];
+  const label = videoLabel_(cp, pr);
+  const prompt = qs.length ? '<div style="border-left:4px solid #0090b2;background:#f2f4f8;padding:12px 16px;margin:14px 0;color:#082642">' +
+    '<div style="font-size:12px;font-weight:bold;letter-spacing:.08em;color:#156785">YOUR QUESTIONS</div>' +
+    (pr.prompt ? '<div style="margin-top:4px">' + esc_(pr.prompt) + '</div>' : '') +
+    '<ol style="margin:8px 0 0;padding-left:20px;font-family:Trebuchet MS,Arial,sans-serif;font-size:16px;font-weight:bold">' +
+    qs.map(x => '<li style="margin:4px 0">' + esc_(x.q) + (x.hint ? '<div style="font-family:Arial,sans-serif;font-size:12px;font-weight:normal;color:#5b6b75">' + esc_(x.hint) + '</div>' : '') + '</li>').join('') +
+    '</ol></div>'
+    : pr.prompt ? '<div style="border-left:4px solid #0090b2;background:#f2f4f8;padding:12px 16px;margin:14px 0;color:#082642">' +
     '<div style="font-size:12px;font-weight:bold;letter-spacing:.08em;color:#156785">YOUR PROMPT</div>' +
-    '<div style="font-family:Trebuchet MS,Arial,sans-serif;font-size:17px;font-weight:bold;margin-top:4px">' + esc_(cp.prompt) + '</div>' +
-    ((cp.points || []).length ? '<ul style="margin:8px 0 0;padding-left:18px">' + cp.points.map(x => '<li>' + esc_(x) + '</li>').join('') + '</ul>' : '') + '</div>' : '';
+    '<div style="font-family:Trebuchet MS,Arial,sans-serif;font-size:17px;font-weight:bold;margin-top:4px">' + esc_(pr.prompt) + '</div>' +
+    (pr.points.length ? '<ul style="margin:8px 0 0;padding-left:18px">' + pr.points.map(x => '<li>' + esc_(x) + '</li>').join('') + '</ul>' : '') + '</div>' : '';
   const tips = '<p style="color:#555;font-size:13px">' + esc_(orientLine_(p.orient)) + ' · quiet spot, light in front of you · up to ' +
     esc_(secondsLabel_(cp.seconds)) + ' · re-record as much as you like' + (CONFIG.EXTRA_NOTE ? ' · ' + esc_(CONFIG.EXTRA_NOTE) : '') + '</p>';
   const hi = '<p>Hi ' + esc_(p.first) + ',</p>';
 
   let subject, body;
   if (kind === 'invite') {
-    subject = '🎬 Your video for ' + cp.name;
-    body = hi + '<p>We\'d love a short video from you for <b>' + esc_(cp.name) + '</b>. Please record it by <b>' + esc_(dayPhrase_(p.day)) +
-      '</b>. It takes about 5 minutes, and you can watch it back and re-record as many times as you like.</p>' + prompt;
+    subject = '🎬 Your video for ' + label;
+    body = hi + '<p>We\'d love a short video from you for <b>' + esc_(label) + '</b>. Please record it by <b>' + esc_(dayPhrase_(p.day)) +
+      '</b>. ' + esc_(effort_(qs)) + ', and you can watch it back and re-record as many times as you like.</p>' + prompt;
   } else if (kind === 'dayof') {
-    subject = '🎬 Today\'s the day: your ' + cp.name + ' video';
-    body = hi + '<p>Today\'s the day to record your video for <b>' + esc_(cp.name) + '</b>. Grab 5 minutes whenever works for you.</p>' + prompt;
+    subject = '🎬 Today\'s the day: your ' + label + ' video';
+    body = hi + '<p>Today\'s the day to record your video for <b>' + esc_(label) + '</b>. Grab ' + (qs.length ? '10' : '5') + ' minutes whenever works for you.</p>' + prompt;
   } else if (n === 1) {
-    subject = '🎬 Quick nudge: your ' + cp.name + ' video';
-    body = hi + '<p>Looks like your date came and went. No worries! Your link still works. Grab 5 minutes when you can:</p>' + prompt;
+    subject = '🎬 Quick nudge: your ' + label + ' video';
+    body = hi + '<p>Looks like your date came and went. No worries! Your link still works. Grab ' + (qs.length ? '10' : '5') + ' minutes when you can:</p>' + prompt;
   } else if (n < CONFIG.MAX_REMINDERS) {
     subject = '🎬 Still hoping to get your video';
-    body = hi + '<p>Just checking in: we still need your video for <b>' + esc_(cp.name) + '</b>. It only takes about 5 minutes.</p>' + prompt;
+    body = hi + '<p>Just checking in: we still need your video for <b>' + esc_(label) + '</b>. ' + esc_(effort_(qs)) + '.</p>' + prompt;
   } else {
-    subject = '🎬 Last call: your ' + cp.name + ' video';
+    subject = '🎬 Last call: your ' + label + ' video';
     body = hi + '<p>This is our last automated reminder. We\'d really love to include you, so please record this week if you can. ' +
       'If something\'s in the way, just reply and let us know.</p>' + prompt;
   }
@@ -964,6 +1222,7 @@ function personFromRow_(r) {
     company: String(r.get(COL.COMPANY) || '').trim(),
     campaign: String(r.get(COL.CAMPAIGN) || '').trim(),
     orient: orientOf_(r),
+    custom: String(r.get(COL.PROMPT) || '').trim(),
     day: dayOf_(r),
     token: ensureToken_(r),
   };
@@ -981,6 +1240,7 @@ function campaignFromRow_(v, map) {
     name: String(get(CAMP.NAME, 0) || '').trim(),
     prompt: String(get(CAMP.PROMPT, 1) || '').trim(),
     points: String(get(CAMP.POINTS, 2) || '').split(/\r?\n/).map(x => x.replace(/^[-•*\s]+/, '').trim()).filter(Boolean),
+    questions: parseQuestions_(get(CAMP.QUESTIONS, 6)),
     seconds: Math.max(15, Math.min(600, secs)),
     orientation: o === 'vertical' ? 'Vertical' : o === 'horizontal' ? 'Horizontal' : 'Either',
     closes: closes instanceof Date ? new Date(closes.getFullYear(), closes.getMonth(), closes.getDate()) : null,
@@ -1001,6 +1261,29 @@ function campaigns_() {
 function campaignFor_(name) {
   const all = campaigns_();
   return all.find(cp => norm_(cp.name) === norm_(name)) || null;
+}
+
+/**
+ * The prompt + talking points one person sees: a Prompt Library preset if their Custom Prompt names one,
+ * else their own typed Custom Prompt (first line = prompt, extra lines = points), else the campaign's. {first}, {name} and {company} are filled in.
+ */
+function promptFor_(who, cp) {
+  cp = cp || {};
+  const clean = x => String(x || '').replace(/^[-•*\s]+/, '').trim();
+  const custom = String(who.custom || '').trim();
+  const preset = custom && custom.indexOf('\n') === -1 ? presets_().find(x => norm_(x.name) === norm_(custom)) : null;
+  const own = preset ? [] : custom.split(/\r?\n/).map(clean).filter(Boolean);
+  const prompt = preset ? preset.prompt : own.length ? own[0] : String(cp.prompt || '');
+  const points = preset ? preset.points : own.length ? own.slice(1) : (cp.points || []);
+  const questions = preset ? preset.questions : own.length ? [] : (cp.questions || []);
+  const fill = s => String(s).replace(/\{\s*(first name|first|name|company|dealership)\s*\}/gi, (m, k) => {
+    k = k.toLowerCase();
+    const co = k === 'company' || k === 'dealership';
+    if (who.demo) return co ? '[their company]' : k === 'name' ? '[their name]' : '[first name]';
+    return co ? (who.company || 'your dealership') : k === 'name' ? (who.name || '') : (who.first || 'there');
+  });
+  return { prompt: fill(prompt), points: points.map(fill), title: preset ? preset.name : '',
+           questions: questions.map(x => ({ q: fill(x.q), hint: fill(x.hint) })) };
 }
 
 // ------------------------------------------------------------
@@ -1142,19 +1425,24 @@ function recorderApi_(body) {
 function whoIs_(token, body, fresh) {
   if (!token || token.length > 64) return null;
   if (token === DEMO_TOKEN) {
-    const first = campaigns_()[0] || campaignFromRow_(SEED_CAMPAIGN);
+    const want = String(body && body.c || '').slice(0, 120); // 👀 Preview links name a campaign
+    const first = (want && campaignFor_(want)) || campaigns_()[0] || campaignFromRow_(SEED_CAMPAIGN);
     const o = norm_(body && body.o);
     return { token: token, row: 0, name: 'Demo Person', first: 'there', company: '', campaign: first.name, demo: true,
+             custom: String(body && body.p || '').slice(0, 120), // 👀 Prompt Library preview links name a preset
              orient: o === 'vertical' ? 'Vertical' : o === 'horizontal' ? 'Horizontal' : first.orientation };
   }
   const cache = CacheService.getScriptCache();
   const hit = fresh ? null : cache.get('who_' + token); // the page load always re-reads the sheet (orientation edits show up right away)
   if (hit) return JSON.parse(hit);
-  const r = rows_(getSheet_()).find(x => String(x.get(COL.TOKEN) || '').trim() === token);
+  let r = rows_(getSheet_()).find(x => String(x.get(COL.TOKEN) || '').trim() === token);
+  let archived = false;
+  if (!r) { r = archivedRowOf_(token); archived = !!r; } // archived people can still watch their video
   if (!r || !tokenIsTheirs_(token, r)) return null; // a leftover link from a cleared row opens nothing
   const name = String(r.get(COL.NAME) || '').trim();
-  const who = { token: token, name: name, first: name.split(/\s+/)[0] || 'there', company: String(r.get(COL.COMPANY) || '').trim(),
-                campaign: String(r.get(COL.CAMPAIGN) || '').trim(), orient: orientOf_(r), demo: false };
+  const who = { token: token, archived: archived, name: name, first: name.split(/\s+/)[0] || 'there', company: String(r.get(COL.COMPANY) || '').trim(),
+                campaign: String(r.get(COL.CAMPAIGN) || '').trim(), orient: orientOf_(r),
+                custom: String(r.get(COL.PROMPT) || '').trim(), demo: false };
   cache.put('who_' + token, JSON.stringify(who), 600);
   return who;
 }
@@ -1221,10 +1509,12 @@ function apiStart_(who) {
   const cp = campaignFor_(who.campaign) || campaigns_()[0] || campaignFromRow_(SEED_CAMPAIGN);
   const folder = campaignFolder_(who);
   const take = who.demo ? null : takesOf_(folder, who)[0];
+  if (who.archived && !take) return { ok: false, error: 'This video request has closed. Questions? Reply to your invite email.' };
   const lock = lockState_(who, true);
   const redo = redoOf_(who);
+  const pr = promptFor_(who, cp);
   return { ok: true, name: who.name, first: who.first, demo: !!who.demo,
-           campaign: { name: cp.name, prompt: cp.prompt, points: cp.points, seconds: cp.seconds },
+           campaign: { name: cp.name, prompt: pr.prompt, points: pr.points, questions: pr.questions, title: pr.title, seconds: cp.seconds },
            orientation: norm_(who.orient || cp.orientation || 'either'),
            take: take ? { size: take.getSize(), mime: take.getMimeType(), at: take.getDateCreated().getTime() } : null,
            received: lock.received, locked: lock.locked, closesLabel: lock.label, redo: redo, direct: true };
@@ -1233,6 +1523,7 @@ function apiStart_(who) {
 /** Saved videos stay re-recordable until the campaign's Closes date (unless you ask them for a new take). */
 function lockState_(who, fresh) {
   if (who.demo) return { received: false, locked: false, label: '' };
+  if (who.archived) return { received: true, locked: true, label: '' }; // archived = watch only
   const cache = CacheService.getScriptCache();
   const key = 'lock_' + who.token;
   if (!fresh) { const hit = cache.get(key); if (hit) return JSON.parse(hit); }
@@ -1247,11 +1538,12 @@ function lockState_(who, fresh) {
 }
 
 function redoOf_(who) {
-  if (who.demo) return null;
+  if (who.demo || who.archived) return null;
   try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('REDO_' + who.token) || 'null'); } catch (e) { return null; }
 }
 
 function assertCanRecord_(who) {
+  if (who.archived) throw new Error('This video request has closed. Questions? Reply to your invite email.');
   const lock = lockState_(who, false);
   if (!lock.locked || redoOf_(who)) return;
   throw new Error('This video is locked in now. Need a change? Reply to your invite email.');
@@ -1261,8 +1553,16 @@ function assertCanRecord_(who) {
 function takeInfo_(who, b) {
   const ext = /^(mp4|webm|mov)$/.test(b.ext) ? b.ext : 'webm';
   const mime = /^video\/(mp4|webm|quicktime)/.test(b.mime || '') ? String(b.mime).split(';')[0] : 'video/' + ext;
-  const base = safeName_(who.name + (who.company ? ' - ' + who.company : ''));
-  return { ext: ext, mime: mime, name: base + (b.shape === 'vertical' ? ' (vertical)' : '') + '.' + ext };
+  return { ext: ext, mime: mime };
+}
+
+/** Drive file name: "Junkyard Dog - Pat Lee.mp4" (preset first, so Drive groups them), "Pat Lee - Sunrise Toyota (vertical).mp4" */
+function takeName_(who, b) {
+  const v = takeInfo_(who, b);
+  let title = '';
+  try { title = promptFor_(who, campaignFor_(who.campaign) || {}).title; } catch (e) {}
+  const base = safeName_((title ? title + ' - ' : '') + who.name + (who.company ? ' - ' + who.company : ''));
+  return base + (b.shape === 'vertical' ? ' (vertical)' : '') + '.' + v.ext;
 }
 
 /** Opens a Drive resumable upload for this take. origin: the page's site (fast route) or none (backup route). */
@@ -1277,7 +1577,7 @@ function newUploadSession_(who, b, size, origin) {
   if (origin) headers.Origin = origin; // lets the recording page (and only that site) send the bytes
   const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size', {
     method: 'post', contentType: 'application/json; charset=UTF-8', headers: headers, muteHttpExceptions: true,
-    payload: JSON.stringify({ name: v.name, mimeType: v.mime, parents: [folder.getId()], description: MARK + who.token }),
+    payload: JSON.stringify({ name: takeName_(who, b), mimeType: v.mime, parents: [folder.getId()], description: MARK + who.token }),
   });
   const h = res.getAllHeaders();
   const url = h.Location || h.location;
@@ -1303,7 +1603,7 @@ function checkFastUpload() {
 function apiSaved_(who, b) {
   const fileId = String(b.fileId || '').replace(/[^A-Za-z0-9_-]/g, '');
   if (!fileId) throw new Error('Bad file');
-  return finishTake_(who, fileId);
+  return finishTake_(who, fileId, b.marks);
 }
 
 /** Backup route: one piece, streamed into the Drive upload for this take. */
@@ -1329,7 +1629,7 @@ function apiChunk_(who, b) {
     // A retry, or a piece after a lost reply: check where Drive is before sending
     const st = uploadStatus_(url, size);
     if (st.gone) { cache.remove(key); return { ok: false, missing: 0 }; }
-    if (st.fileId) return finishTake_(who, st.fileId);
+    if (st.fileId) return finishTake_(who, st.fileId, b.marks);
     if (st.next > start) return { ok: true, index: index };
     if (st.next < start) return { ok: false, missing: Math.floor(st.next / PIECE_BYTES) };
   }
@@ -1337,7 +1637,7 @@ function apiChunk_(who, b) {
   const res = UrlFetchApp.fetch(url, { method: 'put', contentType: v.mime, payload: bytes, muteHttpExceptions: true,
     headers: { 'Content-Range': 'bytes ' + start + '-' + end + '/' + size } });
   const code = res.getResponseCode();
-  if (code === 200 || code === 201) return finishTake_(who, JSON.parse(res.getContentText()).id);
+  if (code === 200 || code === 201) return finishTake_(who, JSON.parse(res.getContentText()).id, b.marks);
   if (code === 308) return { ok: true, index: index };
   if (code === 404 || code === 410) { cache.remove(key); return { ok: false, missing: 0 }; }
   throw new Error('Drive responded ' + code);
@@ -1350,7 +1650,7 @@ function apiFinish_(who, b) {
   const url = CacheService.getScriptCache().get('up_' + who.token + '_' + uploadId);
   if (!url || !(size > 0)) return { ok: false, missing: 0 };
   const st = uploadStatus_(url, size);
-  if (st.fileId) return finishTake_(who, st.fileId);
+  if (st.fileId) return finishTake_(who, st.fileId, b.marks);
   if (st.gone) return { ok: false, missing: 0 };
   return { ok: false, missing: Math.floor(st.next / PIECE_BYTES) };
 }
@@ -1369,7 +1669,7 @@ function uploadStatus_(url, size) {
 }
 
 /** A take finished uploading: check it's theirs, retire the older take, update the tracker. */
-function finishTake_(who, fileId) {
+function finishTake_(who, fileId, marks) {
   const folder = campaignFolder_(who);
   const file = DriveApp.getFileById(fileId);
   let inFolder = false;
@@ -1378,13 +1678,14 @@ function finishTake_(who, fileId) {
   if (!inFolder || file.getDescription() !== MARK + who.token) throw new Error('Upload not found');
   let replaced = 0;
   if (!who.demo) takesOf_(folder, who).forEach(f => { if (f.getId() !== fileId) { f.setTrashed(true); replaced++; } });
-  afterTake_(who, file, replaced);
+  afterTake_(who, file, replaced, cleanMarks_(marks));
   return { ok: true, done: true, fileId: fileId, bytes: file.getSize() };
 }
 
 /** First video → Received ✅. A new take later → note on the row + an email to you. */
-function afterTake_(who, file, replaced) {
+function afterTake_(who, file, replaced, marks) {
   if (who.demo) return;
+  const times = questionTimes_(who, marks || []);
   let wasReceived = false;
   withSheetLock_(sh => {
     const r = rowOf_(sh, who);
@@ -1393,6 +1694,8 @@ function afterTake_(who, file, replaced) {
     r.set(COL.VIDEO, '=HYPERLINK("' + file.getUrl() + '","▶ Watch")');
     if (!wasReceived) r.set(COL.RECEIVED, new Date());
     r.set(COL.STATUS, STATUS.RECEIVED);
+    const tc = headerMap_(sh)[norm_(COL.TIMES)];
+    if (tc !== undefined) sh.getRange(r.row, tc + 1).setValue(times.line).setNote(times.note);
     if (wasReceived || replaced) {
       const cell = sh.getRange(r.row, headerMap_(sh)[norm_(COL.STATUS)] + 1);
       const stamp = Utilities.formatDate(new Date(), tz_(), 'M/d h:mm a');
@@ -1405,9 +1708,29 @@ function afterTake_(who, file, replaced) {
     try {
       MailApp.sendEmail({ to: adminEmail_(), name: CONFIG.SENDER_NAME, subject: '🎬 ' + who.name + ' recorded a new take',
         htmlBody: '<p><b>' + esc_(who.name) + '</b> recorded a new take for <b>' + esc_(who.campaign) + '</b>.</p>' +
-          '<p><a href="' + file.getUrl() + '">▶ Watch it in Drive</a>. If their video is already cut, swap it in (the old take is in Drive\'s trash for 30 days).</p><p>' + sheetLink_() + '</p>' });
+          '<p><a href="' + file.getUrl() + '">▶ Watch it in Drive</a>. If their video is already cut, swap it in (the old take is in Drive\'s trash for 30 days).</p>' +
+          (times.note ? '<p><b>Question times</b><br>' + esc_(times.note).replace(/\n/g, '<br>') + '</p>' : '') + '<p>' + sheetLink_() + '</p>' });
     } catch (err) { /* the note on the row is enough */ }
   }
+}
+
+/** [{q, t}] from the page: question number + seconds into the video when it came up. */
+function cleanMarks_(m) {
+  if (!Array.isArray(m)) return [];
+  return m.slice(0, 60).map(x => ({ q: Math.round(Number(x && x.q)), t: Number(x && x.t) }))
+    .filter(x => x.q >= 1 && x.q <= 50 && x.t >= 0 && x.t < 7200).sort((a, b) => a.t - b.t);
+}
+
+/** "Q1 0:01 · Q2 1:24 · …" for the cell, plus a note with each question's text. */
+function questionTimes_(who, marks) {
+  if (!marks.length) return { line: '', note: '' };
+  let qs = [];
+  try { qs = promptFor_(who, campaignFor_(who.campaign) || {}).questions; } catch (e) {}
+  const t = s => Math.floor(s / 60) + ':' + ('0' + Math.floor(s % 60)).slice(-2);
+  return {
+    line: marks.map(m => 'Q' + m.q + ' ' + t(m.t)).join('  ·  '),
+    note: marks.map(m => t(m.t) + '  Q' + m.q + (qs[m.q - 1] ? '  ' + qs[m.q - 1].q : '')).join('\n'),
+  };
 }
 
 /** Upload problems reported by the recording page → "Recorder Log" tab (newest at the bottom). */
@@ -1449,7 +1772,7 @@ function apiClip_(who, b) {
   }
   return { ok: true, data: Utilities.base64Encode(bytes), offset: offset, size: size, mime: take.getMimeType(), done: end + 1 >= size };
 }
-const CLIP_BYTES = 3 * 1024 * 1024;
+const CLIP_BYTES = 8 * 1024 * 1024; // bigger pieces so 10-minute videos load quickly
 
 /** Their row, found by link token (row numbers shift when rows above are deleted). */
 function rowOf_(sh, who) {
@@ -1512,4 +1835,198 @@ function showSelectedLink() {
   SpreadsheetApp.getUi().alert('Recording link', lines.join('\n\n') +
     '\n\nTry it yourself any time with the demo links (videos go to a _Demo Recordings folder):\n' +
     personalLink_({ token: DEMO_TOKEN }) + '\n' + personalLink_({ token: DEMO_TOKEN }) + '&o=vertical', SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+
+// ------------------------------------------------------------
+// 🗄️ Archive: moves finished people to an "Archive" tab so People stays short.
+// Archived rows keep everything (video link, dates, notes). Their link still opens so they can watch
+// their video, but they can't record a new take and they get no more reminders. Restore brings them back.
+// ------------------------------------------------------------
+const ARCHIVE_SHEET = 'Archive';
+
+function archiveSelected() {
+  if (!checkSender_()) return;
+  const sh = SpreadsheetApp.getActive().getActiveSheet();
+  if (sh.getName() !== CONFIG.SHEET_NAME) { SpreadsheetApp.getUi().alert('Select the row(s) on the People tab first.'); return; }
+  archiveRows_(selectedRows_(), 'the selected row(s)');
+}
+
+function archiveReceived() {
+  if (!checkSender_()) return;
+  archiveRows_(rows_(getSheet_()).filter(r => r.get(COL.RECEIVED)), 'everyone whose video is in');
+}
+
+function archiveCampaign() {
+  if (!checkSender_()) return;
+  const ui = SpreadsheetApp.getUi();
+  const names = campaigns_().map(cp => cp.name);
+  const a = ui.prompt('🗄️ Archive a whole campaign', 'Type the campaign name exactly as it is on the Campaigns tab:\n\n' +
+    names.map(n => '• ' + n).join('\n') + '\n\nEveryone in it moves to the Archive tab, including anyone who never recorded (their link closes).', ui.ButtonSet.OK_CANCEL);
+  if (a.getSelectedButton() !== ui.Button.OK) return;
+  const want = norm_(a.getResponseText());
+  if (!want) return;
+  archiveRows_(rows_(getSheet_()).filter(r => norm_(r.get(COL.CAMPAIGN)) === want), 'everyone in "' + a.getResponseText().trim() + '"');
+}
+
+function archiveRows_(rows, what) {
+  const ui = SpreadsheetApp.getUi();
+  if (!rows.length) { ui.alert('Nothing to archive', 'No rows matched ' + what + '.', ui.ButtonSet.OK); return; }
+  const waiting = rows.filter(r => !r.get(COL.RECEIVED)).length;
+  const list = rows.slice(0, 12).map(r => '• ' + r.get(COL.NAME) + (r.get(COL.RECEIVED) ? '' : '  (no video yet: their link will close)')).join('\n');
+  const ok = ui.alert('Archive ' + rows.length + ' row(s)?', list + (rows.length > 12 ? '\n…and ' + (rows.length - 12) + ' more' : '') +
+    '\n\nThey move to the Archive tab with everything intact. Videos stay in Drive. No more reminders.' +
+    (waiting ? '' : ' Their links still open to watch their video.'), ui.ButtonSet.YES_NO);
+  if (ok !== ui.Button.YES) return;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const n = moveRows_(getSheet_(), archiveSheet_(), rows);
+    styleArchive_();
+    clearWhoCache_(rows);
+    toast_('Archived ' + n + ' row(s). Find them on the Archive tab.');
+  } finally { lock.releaseLock(); }
+}
+
+function restoreSelected() {
+  if (!checkSender_()) return;
+  const ui = SpreadsheetApp.getUi();
+  const ss = SpreadsheetApp.getActive();
+  const arc = ss.getSheetByName(ARCHIVE_SHEET);
+  const sh = ss.getActiveSheet();
+  if (!arc || sh.getName() !== ARCHIVE_SHEET) { ui.alert('Go to the Archive tab and select the row(s) to bring back first.'); return; }
+  const sel = sh.getActiveRange();
+  const rows = rows_(arc).filter(r => r.row >= sel.getRow() && r.row < sel.getRow() + sel.getNumRows());
+  if (!rows.length) { ui.alert('Select the row(s) to bring back first.'); return; }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const people = getSheet_();
+    const n = moveRows_(arc, people, rows);
+    clearWhoCache_(rows);
+    const styledTo = Number(PropertiesService.getScriptProperties().getProperty('STYLED_TO')) || 0;
+    const last = rows_(people).slice(-1)[0];
+    if (last && last.row > styledTo - 5) styleSheet_();
+    ss.setActiveSheet(people);
+    toast_('Restored ' + n + ' row(s) to the People tab.');
+  } finally { lock.releaseLock(); }
+}
+
+/** The Archive tab (made the first time, with the same columns as People). */
+function archiveSheet_() {
+  const ss = SpreadsheetApp.getActive();
+  let arc = ss.getSheetByName(ARCHIVE_SHEET);
+  if (arc) return arc;
+  arc = ss.insertSheet(ARCHIVE_SHEET, ss.getNumSheets());
+  const headers = LAYOUT.map(c => c[0]).filter(h => h !== COL.SEND);
+  arc.getRange(1, 1, 1, headers.length).setValues([headers]);
+  styleArchive_();
+  try { ss.setActiveSheet(getSheet_()); } catch (e) {}
+  return arc;
+}
+
+/**
+ * Styles the Archive tab like the People tab (minus the Send? column, which archived people don't need).
+ * Safe to re-run: Set up / restyle and every archive call it. Removes an old empty Send? column.
+ */
+function styleArchive_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(ARCHIVE_SHEET);
+  if (!sh) return;
+  let map = headerMapAt_(sh, 1);
+  if (map[norm_(COL.SEND)] !== undefined) { sh.deleteColumn(map[norm_(COL.SEND)] + 1); map = headerMapAt_(sh, 1); }
+  const layout = LAYOUT.filter(([h]) => h !== COL.SEND);
+  layout.forEach(([h]) => { if (map[norm_(h)] === undefined) { sh.getRange(1, sh.getLastColumn() + 1).setValue(h); map = headerMapAt_(sh, 1); } });
+  layout.forEach(([h], i) => { const cur = headerMapAt_(sh, 1)[norm_(h)] + 1; if (cur !== i + 1) sh.moveColumns(sh.getRange(1, cur), i + 1); });
+  map = headerMapAt_(sh, 1);
+  const c = h => map[norm_(h)] + 1;
+  const width = layout.length;
+  const lastRow = Math.max(sh.getLastRow() + SPARE_ROWS, 50);
+  if (sh.getMaxRows() < lastRow) sh.insertRowsAfter(sh.getMaxRows(), lastRow - sh.getMaxRows());
+  const n = lastRow - 1;
+  const body = sh.getRange(2, 1, n, width);
+
+  sh.setHiddenGridlines(true);
+  sh.setTabColor('#8A97A0');
+  sh.getRange(1, 1, lastRow, width).setFontFamily(THEME.FONT).setVerticalAlignment('middle');
+  body.setFontColor(THEME.NAVY).setFontSize(10).clearDataValidations()
+      .setBorder(null, null, true, null, null, true, THEME.LINE, SpreadsheetApp.BorderStyle.SOLID);
+  sh.setRowHeights(2, n, 30);
+  const groupColor = { people: [THEME.TEAL_DARK, '#FFFFFF'], schedule: [THEME.TEAL, '#FFFFFF'], track: [THEME.NAVY, '#FFFFFF'] };
+  sh.setRowHeight(1, 42);
+  layout.forEach(([h, group, w]) => {
+    const [bg, fg] = groupColor[group];
+    sh.getRange(1, c(h)).setBackground(bg).setFontColor(fg).setFontWeight('bold').setFontSize(10).setWrap(true).setHorizontalAlignment('left');
+    sh.setColumnWidth(c(h), w);
+  });
+  sh.setFrozenRows(1);
+  sh.setFrozenColumns(c(COL.NAME));
+  sh.getBandings().forEach(b => b.remove());
+  body.applyRowBanding(SpreadsheetApp.BandingTheme.LIGHT_GREY, false, false).setFirstRowColor('#FFFFFF').setSecondRowColor(THEME.BAND);
+  const col = h => sh.getRange(2, c(h), n, 1);
+  col(COL.NAME).setFontWeight('bold');
+  col(COL.STATUS).setFontWeight('bold');
+  col(COL.PROMPT).setWrap(false);
+  col(COL.DATE).setNumberFormat('ddd m/d/yyyy').setHorizontalAlignment('center');
+  [COL.SENT, COL.RECEIVED, COL.LAST].forEach(h => col(h).setNumberFormat('m/d/yyyy').setHorizontalAlignment('center'));
+  [COL.REMINDERS, COL.ORIENT, COL.VIDEO].forEach(h => col(h).setHorizontalAlignment('center'));
+  [COL.EVENT_ID, COL.TOKEN].forEach(h => sh.hideColumns(c(h)));
+  const S = '$' + columnLetter_(c(COL.STATUS)) + '2';
+  sh.setConditionalFormatRules([
+    SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=LEFT(' + S + ',8)="Received"')
+      .setBackground(THEME.RECEIVED[1]).setFontColor(THEME.RECEIVED[2]).setRanges([col(COL.STATUS)]).build(),
+    SpreadsheetApp.newConditionalFormatRule().whenFormulaSatisfied('=AND(' + S + '<>"",LEFT(' + S + ',8)<>"Received")')
+      .setBackground('#ECEFF3').setFontColor('#5B6B75').setRanges([col(COL.STATUS)]).build(),
+  ]);
+  sh.getRange(1, c(COL.NAME)).setNote('🗄️ Archived people. Everything is kept: ▶ Watch links, dates, notes.\n' +
+    'Their link still opens so they can watch their video, but no new takes and no reminders.\n\n' +
+    'To bring someone back: select their row here, then 🎬 Video Portal → 🗄️ Archive → Restore selected row(s).');
+}
+
+/** Copies rows (values, ▶ Watch links, notes) to another tab by column name, then deletes them here. */
+function moveRows_(from, to, rows) {
+  const fromMap = headerMap_(from);
+  const toHR = headerRow_(to);
+  const toHeaders = to.getRange(toHR, 1, 1, to.getLastColumn()).getValues()[0];
+  // Missing columns on the target (e.g. a column added later) get added at the end.
+  Object.keys(fromMap).forEach(h => {
+    if (h === norm_(COL.SEND) && to.getName() === ARCHIVE_SHEET) return; // archived people don't need Send?
+    if (!toHeaders.some(x => norm_(x) === h)) { const name = from.getRange(headerRow_(from), fromMap[h] + 1).getValue(); to.getRange(toHR, toHeaders.length + 1).setValue(name); toHeaders.push(name); }
+  });
+  const width = from.getLastColumn();
+  const statusCol = fromMap[norm_(COL.STATUS)];
+  const existing = rows_(to);
+  let next = (existing.length ? existing[existing.length - 1].row : toHR) + 1;
+  const done = [];
+  rows.forEach(r => {
+    const vals = from.getRange(r.row, 1, 1, width).getValues()[0];
+    const forms = from.getRange(r.row, 1, 1, width).getFormulas()[0];
+    const note = statusCol === undefined ? '' : from.getRange(r.row, statusCol + 1).getNote();
+    const out = toHeaders.map(h => {
+      const c = fromMap[norm_(h)];
+      if (c === undefined) return '';
+      return forms[c] ? forms[c] : vals[c];
+    });
+    const sendAt = toHeaders.findIndex(h => norm_(h) === norm_(COL.SEND));
+    if (sendAt >= 0) out[sendAt] = to.getName() === CONFIG.SHEET_NAME ? false : '';
+    if (next > to.getMaxRows()) to.insertRowsAfter(to.getMaxRows(), SPARE_ROWS);
+    to.getRange(next, 1, 1, out.length).setValues([out]);
+    const toStatus = toHeaders.findIndex(h => norm_(h) === norm_(COL.STATUS));
+    if (toStatus >= 0) to.getRange(next, toStatus + 1).setNote(note || '');
+    next++;
+    done.push(r.row);
+  });
+  done.sort((a, b) => b - a).forEach(row => from.deleteRow(row));
+  return done.length;
+}
+
+/** An archived person's row, found by link token. */
+function archivedRowOf_(token) {
+  const arc = SpreadsheetApp.getActive().getSheetByName(ARCHIVE_SHEET);
+  if (!arc || arc.getLastRow() < 2) return null;
+  return rows_(arc).find(x => String(x.get(COL.TOKEN) || '').trim() === token) || null;
+}
+
+function clearWhoCache_(rows) {
+  const c = CacheService.getScriptCache();
+  rows.forEach(r => { const t = String(r.get(COL.TOKEN) || ''); if (t) { c.remove('who_' + t); c.remove('lock_' + t); } });
 }
