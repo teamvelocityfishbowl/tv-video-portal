@@ -20,46 +20,50 @@ tools/convert-for-premiere.sh   makes edit-ready H.264 copies (keeps vertical ta
 
 ## How it works
 
-1. **Campaigns tab.** One row per video project. Setup starts you with **Employee Awards 2026** and
-   **Dealer Testimonial** (vertical). Each row has a prompt, talking points, a time limit (120 = 2 min),
-   a default orientation, an optional "Closes" date, and a **👀 Preview** link that opens the page the way
-   people will see it.
-   - **Prompt edits are live.** Change the text in the sheet and the recording page shows it the next
-     time anyone opens their link. Emails sent after the edit use it too.
-   - **Personalize** with `{first}` (their first name) and `{company}` (their Company column), e.g.
-     "What has working with Team Velocity meant for {company}?"
-   - **One person needs something different?** Use their **Custom Prompt** cell on the People tab. Pick a
-     preset from the dropdown, or type your own: the first line is the prompt and any extra lines become
-     bullet points.
-   - **Question mode.** Fill in a **Questions** column (one question per line, on a campaign or a
-     preset) and the page shows one question at a time during a single take. People tap **Next
-     question** as they go. The People tab's **Question Times** column records when each answer starts
-     (e.g. `Q1 0:01 · Q2 1:12 …`), and its cell note lists each question's text, so you can cut straight
-     to each lower third. Add ` | hint` after a question for a small hint under it.
-   - **Employee Awards:** the starter presets **Employee of the Year**, **Junkyard Dog** and **Unsung
-     Hero** each have last year's six questions. Pick one in each manager's Custom Prompt cell. A
-     manager recording for two awards gets two rows. Files are named
-     `Junkyard Dog - Mo Diaz.mp4`.
-   - **Prompt Library tab.** This is where the presets live. It starts with the three award presets and "Dealer: before and after". Add a row to make a new preset; each one has its own 👀 Preview link.
-     Edits are live for everyone using that preset.
-2. **People tab.** It's set up for 200 people from the start and grows as needed. Each row has a name, email, optional company, campaign, orientation and Record By date.
-   Tick **Send?** and choose 🎬 Video Portal → **Send invites**. Each person gets an all-day calendar event
-   and an email with their private link.
-3. **They record.** They do a camera check, read the prompt, get a 3-2-1 countdown, and record for up to the
-   time limit. They can watch it back, then use it or re-record.
-4. **It saves.** Videos go to `Team Velocity Videos/<Campaign>/<Name - Company>.mp4`. Vertical takes get
-   " (vertical)" added to the name. The row flips to **Received ✅** and gets a ▶ Watch link. If someone
-   records a new take, it replaces the old one (the old one goes to Drive's trash), adds a note to the row,
-   and emails you.
-5. **Archive.** 🎬 Video Portal → 🗄️ Archive moves finished people to an Archive tab, so People stays
-   short. You can archive the selected rows, everyone whose video is in, or a whole campaign.
-   - Everything is kept, including the video link, dates and notes.
-   - Archived people can still open their link to watch their video, but they can't record a new take
-     and they get no reminders.
-   - Archiving someone who never recorded closes their link.
-   - To bring someone back, select their row on the Archive tab, then choose Restore.
-6. **Reminders.** If you turn on daily reminders, each person gets a morning-of email. After their date
-   passes, they get a nudge every 2 business days, up to 3. After that the row is flagged "Needs a human".
+**The sheet**
+- **Campaigns** is the control panel. It has one row per video project with its Prompt, Talking Points,
+  Questions, **Format**, Time Limit, Default Orientation and Closes date. Each row also has links:
+  **→ Open tab**, **📁 Drive folder**, **Progress** ("3 of 12 received") and **👀 Preview**.
+- **Campaign tabs.** Each campaign gets its own tab, such as **Employee Awards 2026** or
+  **Dealer Testimonial**, listing the people recording for it.
+  - To add a campaign, use 🎬 Video Portal → **🆕 New campaign…**.
+  - Renaming a campaign on the Campaigns tab renames its tab too.
+- **Prompt Library** holds reusable prompts and question sets, such as the three awards and "Dealer: before
+  and after". You pick one per person in a campaign tab's **Prompt** column. The Employee Awards tab calls
+  that column **Award**. Each campaign's dropdown only shows the presets whose **For Campaign** matches it.
+- **Archive** is where finished people go, so the campaign tabs stay short.
+
+**Formats** (set on a campaign; a preset can override it)
+- **One video:** a single take. If Questions are listed, they show one at a time with a **Next question**
+  button. The **Question Times** column then records when each answer starts (`Q1 0:01 · Q2 1:12 …`), so
+  you can cut to each lower third.
+- **Question by question:** works like the Fishbowl. Each question is its own record, review and save, and
+  people can redo any answer.
+  - The Time Limit applies to each answer.
+  - Answers go to `<Campaign>/<Award - Name>/<Award - Name - Q2>.mp4`.
+  - The row shows "Answered 3 of 6" until every answer is in, then turns **Received ✅**.
+
+**Prompts are live.** Edit them in the sheet and the page shows the change the next time someone opens
+their link. You can use `{first}` and `{company}` in a prompt. Add ` | hint` after a question to show a
+small hint under it.
+
+**Inviting and recording**
+1. Add people with ➕ Add a person…, or type them onto the campaign's tab.
+2. Tick **Send?**, then choose **Send invites** while you're on that tab. Each person gets an all-day
+   calendar event and an email with their private link.
+3. They do a camera check, read the prompt or questions, record, watch it back, and then use it or redo it.
+4. Videos land in `Team Velocity Videos/<Campaign>/`. A new take replaces the old one (the old one goes to
+   Drive's trash). After someone is Received, any new take adds a note to their row and sends you an email.
+
+**Reminders** (daily, for every campaign that isn't archived): a morning-of email, then a nudge every 2
+business days, up to 3. After that the row is flagged "Needs a human".
+
+**Archive** (🎬 Video Portal → 🗄️ Archive; it only happens when you click):
+- **Archive selected rows**, or everyone on the tab whose video is in. The rows move to the Archive tab
+  with everything kept.
+- **Archive this whole campaign** hides its tab.
+- Archived people can still watch their video, but can't redo it and get no reminders.
+- **Restore** brings either kind back.
 
 ### Orientation
 

@@ -23,9 +23,21 @@
     rec: null, parts: [], blob: null, blobUrl: '', timers: [], shape: '',
     queue: [], uploading: false, uploadErr: '', savedCount: 0, waiters: [], pct: -1, fails: 0,
     hasTake: false, localUrl: '', screen: 'loading', audioCtx: null, meterRaf: 0,
-    marks: [], recAt: 0, // question mode: [{q, t}] = question number + seconds into the video when it came up
+    marks: [], recAt: 0, // one video with questions: [{q, t}] = question number + seconds into the video when it came up
+    answers: [], step: 0, locals: {}, // question by question: what's saved per answer, the current question, local copies
   };
   const questions = () => (S.campaign && S.campaign.questions) || [];
+  /** Question by question: one clip per question (vs one video, maybe with a Next question button). */
+  const stepMode = () => !!(S.campaign && S.campaign.format === 'steps' && questions().length);
+  const queuedFor = (n) => S.queue.find((q) => q.step === n);
+  /** 'saved' | 'saving' | '' for answer n (1-based). */
+  const answerState = (n) => queuedFor(n) ? 'saving' : (S.answers[n - 1] ? 'saved' : '');
+  /** The next question (0-based) without an answer, starting at `from` and wrapping around; -1 when all are done. */
+  function nextOpen(from) {
+    const n = questions().length;
+    for (let k = 0; k < n; k++) { const i = (from + k) % n; if (!answerState(i + 1)) return i; }
+    return -1;
+  }
 
   const ARROW = '<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h12M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="#fff"/></svg>';
@@ -80,7 +92,7 @@
     const res = await fetch(CFG.backendUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // simple request: no CORS preflight
-      body: JSON.stringify(Object.assign({ action, t: TOKEN }, data)),
+      body: JSON.stringify(Object.assign({ action, t: TOKEN }, TOKEN === 'demo' ? { c: params.get('c') || '', p: params.get('p') || '', o: params.get('o') || '' } : {}, data)),
       redirect: 'follow',
     });
     if (!res.ok) throw new Error('Server responded ' + res.status);
@@ -95,7 +107,9 @@
       const o = (params.get('o') || 'either').toLowerCase();
       return { ok: true, name: 'Preview Person', first: 'there', demo: true, received: false, locked: false, take: null, redo: null,
         orientation: ['horizontal', 'vertical', 'either'].indexOf(o) >= 0 ? o : 'either',
+        answers: [],
         campaign: params.get('q') ? { name: 'Employee Awards 2026', title: 'Employee of the Year', seconds: 600, prompt: 'Take your time and talk naturally.', points: [],
+          format: params.get('q') === 'steps' ? 'steps' : 'one',
           questions: [{ q: 'What makes this person a great team member?' }, { q: 'Why should this person be Employee of the Year?' },
             { q: 'Which of our core values does this person display?', hint: 'Teamwork · Empower · Accountability · Mutual Respect · Serve' }] }
         : { name: 'Employee Awards 2026', seconds: 120,
@@ -163,21 +177,25 @@
     });
   }
   const savePending = (item) => {
-    item.key = TOKEN + ':' + Date.now();
-    return dbDo('readwrite', (st) => st.put({ key: item.key, token: TOKEN, blob: item.blob, mime: item.mime, ext: item.ext, shape: item.shape, marks: item.marks || [], at: Date.now() }));
+    item.key = TOKEN + ':' + (item.step || 0) + ':' + Date.now();
+    return dbDo('readwrite', (st) => st.put({ key: item.key, token: TOKEN, blob: item.blob, mime: item.mime, ext: item.ext, shape: item.shape, marks: item.marks || [], step: item.step || 0, at: Date.now() }));
   };
   const dropPending = (key) => (key ? dbDo('readwrite', (st) => st.delete(key)) : null);
   const listPending = () => dbDo('readonly', (st) => st.getAll());
 
-  /** Re-queues a take from an earlier visit that never finished uploading (newest only, and only if nothing newer is saved). */
+  /** Re-queues takes from an earlier visit that never finished uploading (newest per answer, only if nothing newer is saved). */
   async function resumePending() {
     const all = ((await listPending()) || []).filter((p) => p.token === TOKEN && p.blob).sort((a, b) => b.at - a.at);
-    const saved = S.who && S.who.take;
-    all.forEach((p, i) => {
-      if (i > 0 || (saved && saved.at && saved.at > p.at)) { dropPending(p.key); return; }
-      S.queue.push({ blob: p.blob, mime: p.mime, ext: p.ext, shape: p.shape, marks: p.marks || [], key: p.key, resumed: true });
+    const seen = {};
+    all.forEach((p) => {
+      const step = stepMode() ? (p.step || 0) : 0;
+      const saved = step ? S.answers[step - 1] : (S.who && S.who.take);
+      if ((stepMode() && !step) || seen[step] || (saved && saved.at && saved.at > p.at)) { dropPending(p.key); return; }
+      seen[step] = true;
+      S.queue.push({ blob: p.blob, mime: p.mime, ext: p.ext, shape: p.shape, marks: p.marks || [], step: step || undefined, key: p.key, resumed: true });
       S.hasTake = true;
-      if (!S.localUrl) S.localUrl = URL.createObjectURL(p.blob);
+      if (step) S.locals[step] = S.locals[step] || URL.createObjectURL(p.blob);
+      else if (!S.localUrl) S.localUrl = URL.createObjectURL(p.blob);
     });
     if (S.queue.length) { updatePill(); pump(); }
   }
@@ -185,8 +203,8 @@
   // ---------------------------------------------------------------- upload queue
   function enqueue(item) {
     if (!item.blob || item.blob.size < 1000) { report('record', 'Empty recording skipped', { size: item.blob ? item.blob.size : 0 }); return false; }
-    // A newer take replaces one that's still waiting (the one uploading right now finishes first)
-    S.queue = S.queue.filter((q, i) => { if (i === 0 && S.uploading) return true; dropPending(q.key); return false; });
+    // A newer take replaces one of the same thing that's still waiting (the one uploading right now finishes first)
+    S.queue = S.queue.filter((q, i) => { if (i === 0 && S.uploading) return true; if ((q.step || 0) !== (item.step || 0)) return true; dropPending(q.key); return false; });
     S.queue.push(item);
     savePending(item);
     updatePill();
@@ -201,10 +219,12 @@
     while (S.queue.length) {
       const item = S.queue[0];
       try {
-        await uploadTake(item);
+        const res = await uploadTake(item);
         S.queue.shift();
         dropPending(item.key);
         S.savedCount++;
+        if (item.step) S.answers[item.step - 1] = { size: item.blob.size, at: Date.now(), fileId: res && res.fileId };
+        if (S.screen === 'overview') refreshOverview();
         S.pct = -1; S.uploadErr = ''; S.fails = 0;
       } catch (err) {
         S.uploadErr = err.message || String(err);
@@ -231,18 +251,18 @@
     const useDirect = S.who && S.who.direct && Math.ceil(item.tries / 2) % 2 === 1;
     try {
       const r = useDirect ? await uploadDirect(item) : await uploadChunked(item);
-      if (item.tries > 1 || item.resumed) report('ok', 'Saved after ' + item.tries + ' tries' + (item.resumed ? ' (finished on a later visit)' : ''), { size: item.blob.size, attempt: item.tries, route: useDirect ? 'fast' : 'backup' });
+      if (item.tries > 1 || item.resumed) report('ok', 'Saved after ' + item.tries + ' tries' + (item.resumed ? ' (finished on a later visit)' : ''), { size: item.blob.size, attempt: item.tries, route: useDirect ? 'fast' : 'backup', step: item.step });
       return r;
     } catch (err) {
-      report(useDirect ? 'direct' : 'pieces', err, { size: item.blob.size, attempt: item.tries });
+      report(useDirect ? 'direct' : 'pieces', err, { size: item.blob.size, attempt: item.tries, step: item.step });
       throw err;
     }
   }
 
-  async function uploadDirect({ blob, mime, ext, shape, marks }) {
-    const s = await withRetry(() => api('direct', { size: blob.size, mime, ext, shape, origin: location.origin }), 2);
+  async function uploadDirect({ blob, mime, ext, shape, marks, step }) {
+    const s = await withRetry(() => api('direct', { size: blob.size, mime, ext, shape, step, origin: location.origin }), 2);
     const file = await putToDrive(s.uploadUrl, blob, mime);
-    return withRetry(() => api('saved', { fileId: file.id, marks: marks || [] }));
+    return withRetry(() => api('saved', { fileId: file.id, marks: marks || [], step }));
   }
 
   /** PUTs the video to Drive. Gives up (so the other route can try) if there's no progress for 45 s. */
@@ -272,7 +292,7 @@
    * Drive file (nothing is stitched together in the script, so long videos are fine). Pieces go in
    * order; if the server says it's missing one, we resume from there.
    */
-  async function uploadChunked({ blob, mime, ext, shape, marks }) {
+  async function uploadChunked({ blob, mime, ext, shape, marks, step }) {
     marks = marks || [];
     const total = Math.max(1, Math.ceil(blob.size / CHUNK_BYTES));
     const uploadId = 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -281,14 +301,14 @@
     for (let round = 0; round < 8; round++) {
       while (i < total) {
         const data = await piece(i);
-        const r = await withRetry(() => api('chunk', { uploadId, index: i, total, size: blob.size, mime, ext, shape, marks, data }), 4);
+        const r = await withRetry(() => api('chunk', { uploadId, index: i, total, size: blob.size, mime, ext, shape, marks, step, data }), 4);
         if (r.missing !== undefined) { i = r.missing; continue; }
         if (r.done) return r;
         i++;
         S.pct = Math.round((i / total) * 100); updatePill();
       }
       // Every piece sent but the last reply got lost: ask where things stand
-      const f = await withRetry(() => api('finish', { uploadId, total, size: blob.size, marks }), 4);
+      const f = await withRetry(() => api('finish', { uploadId, total, size: blob.size, marks, step }), 4);
       if (f.done) return f;
       if (f.missing !== undefined) { i = f.missing; continue; }
       throw new Error(f.error || 'Could not save');
@@ -304,11 +324,11 @@
     if (n) {
       pill.hidden = S.screen === 'saving';
       if (S.uploadErr) { pill.classList.add('err'); $('#uploadText').textContent = 'Connection hiccup, retrying…'; }
-      else $('#uploadText').textContent = 'Saving your video…' + pct;
+      else $('#uploadText').textContent = (S.queue[0].step ? `Saving answer ${S.queue[0].step}…` : 'Saving your video…') + pct + (n > 1 ? ` (+${n - 1} waiting)` : '');
     } else if (S.savedCount) {
       pill.hidden = S.screen === 'saving' || S.screen === 'done';
       pill.classList.add('ok');
-      $('#uploadText').textContent = 'Video saved';
+      $('#uploadText').textContent = stepMode() ? 'Answer saved' : 'Video saved';
       clearTimeout(updatePill.t);
       updatePill.t = setTimeout(() => { if (!S.queue.length) pill.hidden = true; }, 3500);
     } else pill.hidden = true;
@@ -443,7 +463,7 @@
     const qs = questions();
     if (qs.length) {
       return `<div class="${cls}">
-        <span class="eyebrow">Your ${qs.length} questions</span>
+        <span class="eyebrow">Your ${qs.length} questions${stepMode() ? ' · you\'ll answer them one at a time' : ''}</span>
         ${c.prompt ? `<p class="q-intro">${esc(c.prompt)}</p>` : ''}
         <ol class="q-list">${qs.map((x) => `<li>${esc(x.q)}${x.hint ? `<small>${esc(x.hint)}</small>` : ''}</li>`).join('')}</ol>
       </div>`;
@@ -465,10 +485,11 @@
       <h1>Hi ${esc(S.who.first || 'there')}! Ready to record?</h1>
       ${promptBlock('prompt-preview')}
       <div class="facts">
-        ${questions().length ? `<span class="chip strong">🎬 One take · tap Next question as you go</span>` : ''}
-        <span class="chip">⏱ Up to ${esc(limitLabel(c.seconds))}</span>
+        ${stepMode() ? `<span class="chip strong">🎬 ${questions().length} questions · one at a time</span>`
+          : questions().length ? `<span class="chip strong">🎬 One take · tap Next question as you go</span>` : ''}
+        <span class="chip">⏱ Up to ${esc(limitLabel(c.seconds))}${stepMode() ? ' per answer' : ''}</span>
         <span class="chip ${S.orient !== 'either' ? 'strong' : ''}">${esc(o.chip)}</span>
-        <span class="chip">🔁 Re-record as much as you like</span>
+        <span class="chip">🔁 ${stepMode() ? 'Redo any answer' : 'Re-record as much as you like'}</span>
       </div>
       <div class="tips">
         <div class="tip"><span class="ico">${tip[0]}</span><strong>${esc(tip[1])}</strong>${esc(tip[2])}</div>
@@ -479,7 +500,7 @@
       ${PREVIEW ? '<p class="small">Preview mode: nothing is uploaded. Add the backend URL in src/config.js to go live.</p>'
         : (S.who.demo ? '<p class="small">Demo link: videos go to a test folder, not the tracker.</p>' : '')}
     </div>`);
-    $('#go', el).addEventListener('click', () => cameraCheck(() => recordScreen('ready')));
+    $('#go', el).addEventListener('click', () => { if (stepMode()) S.step = Math.max(0, nextOpen(0)); cameraCheck(() => recordScreen('ready')); });
   }
 
   /** Runs fn once the camera is on (shows the camera check first if it isn't). */
@@ -562,6 +583,16 @@
       <p class="q-sub" id="qSub" ${qs[0].hint ? '' : 'hidden'}>${esc(qs[0].hint)}</p>`;
   }
 
+  /** Question by question card: which question, progress dots (✓ = saved), the question itself. */
+  function stepCard(review) {
+    const qs = questions(), i = S.step, x = qs[i];
+    const dots = qs.map((_, j) => `<i class="${j === i ? 'on' : answerState(j + 1) ? 'got' : ''}"></i>`).join('');
+    return `<div class="q-meta"><span id="qNum">Question ${i + 1} of ${qs.length}</span>${S.campaign.title ? ` · ${esc(S.campaign.title)}` : ''}${review ? ' · Your answer' : ''}</div>
+      <div class="q-dots" aria-hidden="true">${dots}</div>
+      <div class="q-text" id="qText">${esc(x.q)}</div>
+      <p class="q-sub" id="qSub" ${x.hint ? '' : 'hidden'}>${esc(x.hint || '')}</p>`;
+  }
+
   function showQuestion(el, i) {
     const qs = questions();
     const x = qs[i];
@@ -577,8 +608,12 @@
     const c = S.campaign;
     const limit = c.seconds;
     const review = state === 'review';
+    const steps = stepMode();
     const qmode = questions().length > 0;
-    const hint = review ? (qmode ? 'Tap a question to jump to that answer. Happy with it? Use this video, or record it again.' : 'Happy with it? Use this video, or record it again.')
+    const left = steps ? questions().map((_, j) => j).filter((j) => j !== S.step && !answerState(j + 1)).length : 0;
+    const hint = steps ? (review ? 'Happy with this answer? Save it' + (left ? ' and go to the next question' : '') + ', or record it again.'
+        : `Up to ${limitLabel(limit)} for this answer, after a 3-2-1 countdown. Talk as long as you like; we'll trim it.`)
+      : review ? (qmode ? 'Tap a question to jump to that answer. Happy with it? Use this video, or record it again.' : 'Happy with it? Use this video, or record it again.')
       : qmode ? `One take, up to ${limitLabel(limit)}. Answer each question, then tap Next question. Pause for a breath between answers; we'll cut there.`
       : `Up to ${limitLabel(limit)}, after a 3-2-1 countdown. Talk as long as you like within that; we'll trim it.`;
     const el = show('record', `<div class="stage${qmode ? ' qmode' : ''}">
@@ -593,7 +628,7 @@
         ${state === 'ready' ? '<div class="cam-note">Tip: look at the camera lens, not the screen</div>' : ''}
       </div>
       <div class="card${qmode ? ' qcard' : ''}">
-        ${qmode ? questionCard(review) : `<div class="q-meta">${esc(c.name)}</div>
+        ${steps ? stepCard(review) : qmode ? questionCard(review) : `<div class="q-meta">${esc(c.name)}</div>
         <div class="q-text">${esc(c.prompt)}</div>
         ${(c.points || []).filter(Boolean).length ? `<ul class="points">${c.points.filter(Boolean).map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}`}
         <p class="q-hint" id="qHint">${esc(hint)}</p>
@@ -620,7 +655,10 @@
       el.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => {
         video.currentTime = Number(b.dataset.jump) || 0; video.play().catch(() => {});
       }));
-      controls.innerHTML = `<button class="btn btn-primary" id="use">Use this video ${ARROW}</button>
+      controls.innerHTML = steps
+        ? `<button class="btn btn-primary" id="use">${left ? 'Save & next question' : 'Save answer'} ${ARROW}</button>
+          <button class="btn btn-ghost" id="redo">Record it again</button>`
+        : `<button class="btn btn-primary" id="use">Use this video ${ARROW}</button>
         <button class="btn btn-ghost" id="redo">Re-record</button>`;
       $('#use', el).addEventListener('click', useTake);
       $('#redo', el).addEventListener('click', () => withCamera(() => recordScreen('ready')));
@@ -630,11 +668,16 @@
 
     if (!cameraLive()) return cameraCheck(() => recordScreen('ready'));
     attachLive(video);
-    controls.innerHTML = `<button class="btn btn-rec" id="rec"><span class="rec-dot"></span>Record</button>`;
+    controls.innerHTML = `<button class="btn btn-rec" id="rec"><span class="rec-dot"></span>${steps && answerState(S.step + 1) ? 'Record a new answer' : 'Record'}</button>` +
+      (steps ? `<div class="links">${questions().length > 1 ? '<button class="link-btn" id="skip">Skip for now</button>' : ''}<button class="link-btn" id="all">All questions</button></div>` : '');
     $('#rec', el).addEventListener('click', () => {
       if (wrongWay()) return updateRotate();
       return cameraLive() ? countIn(el) : cameraCheck(() => recordScreen('ready'));
     });
+    const skip = $('#skip', el);
+    if (skip) skip.addEventListener('click', () => { const n = nextOpen(S.step + 1); S.step = n >= 0 && n !== S.step ? n : (S.step + 1) % questions().length; recordScreen('ready'); });
+    const all = $('#all', el);
+    if (all) all.addEventListener('click', () => { stopCamera(); overviewScreen(); });
   }
 
   // Recording buffers: start a moment before "go" and keep rolling a moment after Stop / time's up,
@@ -713,7 +756,7 @@
     const secs = $('#secs', el);
     const timer = $('#timer', el);
     const controls = $('#controls', el);
-    const qs = questions();
+    const qs = stepMode() ? [] : questions();
     let qi = 0;
     const mark = (q) => S.marks.push({ q, t: Math.max(0, Math.round((performance.now() - S.recAt) / 100) / 10) });
     if (qs.length) {
@@ -782,6 +825,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && wakeWanted) keepAwake(true); });
 
   async function useTake() {
+    if (stepMode()) return useAnswer();
     const item = { blob: S.blob, mime: S.mime, ext: S.ext, shape: S.shape, marks: questions().length ? S.marks.slice() : [] };
     if (!enqueue(item)) return withCamera(() => recordScreen('ready'));
     if (S.localUrl) URL.revokeObjectURL(S.localUrl);
@@ -792,6 +836,75 @@
     stopCamera();
     savingScreen();
   }
+
+  /** Question by question: save this answer (uploads in the background) and go to the next open question. */
+  function useAnswer() {
+    const n = S.step + 1;
+    const item = { blob: S.blob, mime: S.mime, ext: S.ext, shape: S.shape, step: n };
+    if (!enqueue(item)) return withCamera(() => recordScreen('ready'));
+    if (S.locals[n]) URL.revokeObjectURL(S.locals[n]);
+    S.locals[n] = URL.createObjectURL(S.blob);
+    S.hasTake = true;
+    S.redoAsk = null;
+    S.blob = null;
+    const next = nextOpen(S.step + 1);
+    if (next >= 0) {
+      toast(`Answer ${n} saved. On to question ${next + 1}!`);
+      S.step = next;
+      return withCamera(() => recordScreen('ready'));
+    }
+    stopCamera();
+    overviewScreen(true);
+  }
+
+  /** Question by question: every question with its status; watch, redo or answer any of them. */
+  function overviewScreen(justFinished) {
+    const qs = questions();
+    const locked = S.who.locked && !S.redoAsk;
+    const done = qs.filter((_, i) => answerState(i + 1)).length;
+    const open = qs.length - done;
+    const first = esc(S.who.first || 'there');
+    let title, lede;
+    if (S.redoAsk) { title = `Hi ${first}! Could you redo an answer?`; lede = 'The video team asked for another take. Tap Redo on the answer you want to record again.'; }
+    else if (!open) {
+      title = justFinished ? `Thank you, ${first}!` : `Welcome back, ${first}!`;
+      lede = PREVIEW ? '⚠️ Preview mode: nothing was saved. Connect the backend in src/config.js to save recordings.'
+        : locked ? 'All your answers are saved and locked in. Need a change? Reply to your invite email.'
+        : 'All your answers are in' + (S.queue.length ? ' and uploading now.' : ' and saved.') + ' Want to change one? Tap Redo.';
+    } else {
+      title = done ? `Welcome back, ${first}!` : `Hi ${first}!`;
+      lede = `${done} of ${qs.length} answered. Pick up where you left off: ${open} question${open === 1 ? '' : 's'} to go.`;
+    }
+    const row = (x, i) => {
+      const st = answerState(i + 1);
+      const chip = st === 'saved' ? '<span class="a-chip ok">✓ Saved</span>' : st === 'saving' ? '<span class="a-chip up">⬆ Saving…</span>' : '<span class="a-chip">Not answered</span>';
+      const canWatch = st && (S.locals[i + 1] || S.answers[i]);
+      return `<li class="a-row${st ? ' has' : ''}" data-i="${i}">
+        <span class="a-num">${st ? '✓' : i + 1}</span>
+        <div class="a-q"><b>${esc(x.q)}</b>${chip}</div>
+        <div class="a-btns">
+          ${canWatch ? `<button class="btn btn-ghost btn-sm" data-watch="${i + 1}">▶ Watch</button>` : ''}
+          ${!locked ? `<button class="btn ${st ? 'btn-ghost' : 'btn-primary'} btn-sm" data-rec="${i}">${st ? 'Redo' : 'Answer'}</button>` : ''}
+        </div></li>`;
+    };
+    const el = show('overview', `<div class="overview stagger">
+      <div class="center" style="gap:12px">
+        <div class="burst"><div class="tick">${S.redoAsk ? '🔁' : open ? done : '✓'}</div></div>
+        <p class="eyebrow">${esc(S.campaign.name)}${S.campaign.title ? ` · ${esc(S.campaign.title)}` : ''}</p>
+        <h1>${title}</h1>
+        <p class="lede">${lede}</p>
+        ${S.redoAsk && S.redoAsk.note ? `<div class="notice ask">“${esc(S.redoAsk.note)}”</div>` : ''}
+      </div>
+      <ol class="answers">${qs.map(row).join('')}</ol>
+      ${open && !locked ? `<div class="row" style="justify-content:center"><button class="btn btn-primary" id="continue">${done ? 'Answer the next question' : 'Start with question 1'} ${ARROW}</button></div>` : ''}
+      <p class="small center-text" id="footNote">${S.queue.length ? 'Saving… keep this tab open until every answer shows ✓ Saved.' : (open ? 'You can stop any time; your link picks up where you left off.' : 'You can close this tab.')}</p>
+    </div>`);
+    el.querySelectorAll('[data-watch]').forEach((b) => b.addEventListener('click', () => watch(Number(b.dataset.watch))));
+    el.querySelectorAll('[data-rec]').forEach((b) => b.addEventListener('click', () => { S.step = Number(b.dataset.rec); withCamera(() => recordScreen('ready')); }));
+    const go = $('#continue', el);
+    if (go) go.addEventListener('click', () => { S.step = Math.max(0, nextOpen(0)); withCamera(() => recordScreen('ready')); });
+  }
+  function refreshOverview() { if (S.screen === 'overview') overviewScreen(!questions().some((_, i) => !answerState(i + 1))); }
 
   function savingScreen() {
     show('saving', `<div class="center saving stagger">
@@ -807,6 +920,7 @@
 
   // ---------------------------------------------------------------- done / welcome back
   function doneScreen(returning) {
+    if (stepMode()) return overviewScreen(!returning);
     const c = S.campaign;
     const locked = S.who.locked && !S.redoAsk;
     const until = S.who.closesLabel ? ` until ${esc(S.who.closesLabel)}` : '';
@@ -841,10 +955,11 @@
   }
 
   // ---------------------------------------------------------------- watch back
-  async function watch() {
+  async function watch(step) {
+    step = typeof step === 'number' ? step : 0;
     const box = document.createElement('div');
     box.className = 'player';
-    box.innerHTML = `<div class="player-card"><div class="player-head"><span>Your video</span>
+    box.innerHTML = `<div class="player-card"><div class="player-head"><span>${step ? `Your answer to question ${step}` : 'Your video'}</span>
       <button class="link-btn" id="closePlayer">Close</button></div>
       <div class="player-body"><div class="spinner"></div><p class="small" id="loadPct">Loading your video…</p></div></div>`;
     document.body.appendChild(box);
@@ -852,9 +967,9 @@
     box.querySelector('#closePlayer').addEventListener('click', close);
     box.addEventListener('click', (e) => { if (e.target === box) close(); });
     try {
-      const url = S.localUrl || (S.localUrl = await fetchClip((pct) => {
-        const t = box.querySelector('#loadPct'); if (t) t.textContent = `Loading your video… ${pct}%`;
-      }));
+      const onPct = (pct) => { const t = box.querySelector('#loadPct'); if (t) t.textContent = `Loading your video… ${pct}%`; };
+      const url = step ? (S.locals[step] || (S.locals[step] = await fetchClip(onPct, step)))
+        : (S.localUrl || (S.localUrl = await fetchClip(onPct)));
       if (!box.isConnected) return;
       const body = box.querySelector('.player-body');
       body.innerHTML = '<video controls playsinline autoplay></video>';
@@ -867,11 +982,11 @@
     }
   }
 
-  async function fetchClip(onPct) {
+  async function fetchClip(onPct, step) {
     const parts = [];
     let offset = 0, size = 1, mime = 'video/mp4';
     for (;;) {
-      const r = await withRetry(() => api('clip', { offset }), 3);
+      const r = await withRetry(() => api('clip', { offset, step }), 3);
       const bin = atob(r.data || '');
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -905,7 +1020,8 @@
     }
     S.campaign = S.who.campaign;
     S.orient = S.who.orientation || 'either';
-    S.hasTake = !!S.who.take;
+    S.answers = S.who.answers || [];
+    S.hasTake = !!S.who.take || S.answers.some(Boolean);
     S.redoAsk = S.who.redo || null;
     $('#brandTag').textContent = S.campaign.title || S.campaign.name;
     document.title = 'Record Your Video · ' + S.campaign.name;
