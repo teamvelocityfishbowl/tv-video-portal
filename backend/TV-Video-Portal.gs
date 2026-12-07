@@ -167,6 +167,13 @@ const SEED_CAMPAIGNS = [
    120, 'Vertical', 'One video', 'Prompt'],
 ];
 const SEED_CAMPAIGN = SEED_CAMPAIGNS[0];
+// Default texts from earlier versions. A cell still holding one exactly (so never edited) gets today's default.
+const OLD_DEFAULT_TEXT = [
+  'Take your time and talk naturally. Tap Next question whenever you\'re ready to move on.',
+  'Congratulations! In your own words, tell us what this award means to you and who helped you get here.',
+  'Congratulations, {first}! In your own words, tell us what this award means to you and who helped you get here.',
+  'Your name and your role at Team Velocity\nA moment from this year you are proud of\nWho you want to thank',
+];
 // Old campaign names that Set up / restyle renames automatically.
 const LEGACY_CAMPAIGNS = { 'employee of the year 2026': 'Employee Awards 2026' };
 
@@ -325,6 +332,16 @@ function seedCampaigns_() {
       if (seed && !sh.getRange(i + 2, c(CAMP.FORMAT)).getValue()) sh.getRange(i + 2, c(CAMP.FORMAT)).setValue(seed[5]);
     });
   }
+  // Starter campaigns still holding an older default prompt / talking points (never edited) get the current ones
+  names.forEach((n, i) => {
+    const seed = SEED_CAMPAIGNS.find(s => norm_(s[0]) === norm_(n));
+    if (!seed) return;
+    [[CAMP.PROMPT, seed[1]], [CAMP.POINTS, seed[2]]].forEach(([h, now]) => {
+      const cell = sh.getRange(i + 2, c(h));
+      const v = String(cell.getValue()).trim();
+      if (v && v !== now && OLD_DEFAULT_TEXT.indexOf(v) !== -1) { cell.setValue(now); done.push('Updated the "' + n + '" ' + h + ' (it still had an older default)'); }
+    });
+  });
   SEED_CAMPAIGNS.forEach(seed => {
     if (has(seed[0])) return;
     let lastUsed = -1;
@@ -387,6 +404,16 @@ function seedLibrary_() {
       if (seed && seed[5] && !sh.getRange(i + 2, c(LIB.FORMAT)).getValue()) sh.getRange(i + 2, c(LIB.FORMAT)).setValue(seed[5]);
     });
   }
+  // Starter presets still holding an older default intro (never edited) get the current one
+  names.forEach((n, i) => {
+    const seed = SEED_PRESETS.find(s => norm_(s[0]) === norm_(n));
+    if (!seed) return;
+    const cell = sh.getRange(i + 2, c(LIB.PROMPT));
+    if (OLD_DEFAULT_TEXT.indexOf(String(cell.getValue()).trim()) !== -1 && String(cell.getValue()).trim() !== seed[2]) {
+      cell.setValue(seed[2]);
+      done.push('Updated the "' + seed[0] + '" intro (it still had an older default)');
+    }
+  });
   SEED_PRESETS.forEach(seed => {
     if (names.some(n => norm_(n) === norm_(seed[0]))) return;
     let lastUsed = -1;
@@ -2034,7 +2061,7 @@ function afterTake_(who, file, replaced, marks, step) {
       cell.setNote(((cell.getNote() || '') + '\n' + stamp + ': ' + (step ? 're-recorded Q' + step : 'recorded a new take')).trim());
     }
   });
-  if (nowReceived || wasReceived) PropertiesService.getScriptProperties().deleteProperty('REDO_' + who.token);
+  PropertiesService.getScriptProperties().deleteProperty('REDO_' + who.token); // any new take answers a new-take request
   CacheService.getScriptCache().remove('lock_' + who.token);
   if (wasReceived) {
     try {

@@ -543,9 +543,18 @@
     } else if (name === 'NotReadableError' || name === 'AbortError') {
       body = 'Another app is using your camera (Zoom, Teams, FaceTime…). Close it, then reload this page.';
     } else {
-      body = "This browser can't use the camera here. Please open your link in <b>Chrome</b>, <b>Edge</b> or <b>Safari</b>.";
+      // Usually an app's built-in browser (Outlook, Slack, Gmail…), which can't use the camera
+      body = "This browser can't use the camera here. Please open your link in <b>Chrome</b>, <b>Edge</b> or <b>Safari</b>." +
+        '<br><br>On a phone: tap <b>Copy my link</b>, open Safari or Chrome, and paste it into the address bar.' +
+        '<br><br><button class="btn btn-primary" id="copyLink">Copy my link</button>';
     }
-    errorScreen('We need your camera', body + '<br><br><button class="btn btn-primary" onclick="location.reload()">Try again</button>');
+    const el = errorScreen('We need your camera', body + '<br><br><button class="btn btn-ghost" onclick="location.reload()">Try again</button>');
+    const copy = document.getElementById('copyLink');
+    if (copy) copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(location.href); copy.textContent = 'Copied ✓'; }
+      catch (e) { window.prompt('Copy this link:', location.href); }
+    });
+    return el;
   }
 
   function startMeter(bar) {
