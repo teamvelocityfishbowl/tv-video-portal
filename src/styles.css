@@ -160,6 +160,10 @@ p { margin: 0; }
 .card .controls { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
 .card .controls .btn { width: 100%; }
 
+.keep-open { max-width: 520px; padding: 14px 18px; border-radius: 14px; background: rgba(255,229,154,.14);
+  box-shadow: inset 0 0 0 1px rgba(255,229,154,.45); display: grid; gap: 4px; font-size: 15px; }
+.keep-open b { color: #FFE59A; }
+
 /* ---------- Question mode ---------- */
 .q-intro { margin: 0 0 10px; font-size: 15px; color: rgba(255,255,255,.88); }
 .q-list { margin: 0; padding: 0; list-style: none; counter-reset: q; display: grid; gap: 10px; }

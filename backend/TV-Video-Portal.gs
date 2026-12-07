@@ -229,6 +229,7 @@ function onOpen() {
     .addItem('Show recording link for selected row', 'showSelectedLink')
     .addItem('Mark selected row(s) as received', 'markSelectedReceived')
     .addItem('🔁 Ask selected person for a new take…', 'showRequestRedo')
+    .addItem('🗑️ Delete selected row(s)…', 'deleteSelected')
     .addSeparator()
     .addItem('🆕 New campaign…', 'newCampaign')
     .addSubMenu(ui.createMenu('🗄️ Archive')
@@ -2202,6 +2203,55 @@ function showSelectedLink() {
   SpreadsheetApp.getUi().alert('Recording link', lines.join('\n\n') +
     '\n\nTry this campaign yourself any time (videos go to a _Demo Recordings folder):\n' +
     demoBase_() + '&c=' + encodeURIComponent(tab.cp.name), SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+// ------------------------------------------------------------
+// 🗑️ Delete rows (campaign tab or Archive). Their videos stay in Drive; their link stops working.
+// ------------------------------------------------------------
+function deleteSelected() {
+  if (!checkSender_()) return;
+  const ui = SpreadsheetApp.getUi();
+  const ss = SpreadsheetApp.getActive();
+  const active = ss.getActiveSheet();
+  let sh, rows;
+  if (active.getName() === CONFIG.ARCHIVE_SHEET) {
+    sh = active;
+    const sel = sh.getActiveRange();
+    rows = rows_(sh).filter(r => r.row >= sel.getRow() && r.row < sel.getRow() + sel.getNumRows());
+  } else {
+    const tab = activeTab_(true);
+    if (!tab) { ui.alert('Open a campaign\'s tab (or the Archive tab) first', 'Click the row(s) you want to delete, then try again.', ui.ButtonSet.OK); return; }
+    sh = tab.sh;
+    rows = selectedRows_();
+  }
+  if (!rows.length) { ui.alert('Click the row(s) you want to delete first.'); return; }
+  const list = rows.slice(0, 12).map(r => '• ' + r.get(COL.NAME) + (r.get(COL.RECEIVED) ? ' (video received)' : r.get(COL.SENT) ? ' (invited)' : '')).join('\n');
+  const ok = ui.alert('Delete ' + rows.length + ' row(s)?', list + (rows.length > 12 ? '\n…and ' + (rows.length - 12) + ' more' : '') +
+    '\n\nTheir recording link stops working and reminders stop. Any videos they already sent stay in Drive.\n' +
+    'Just finished with someone? 🗄️ Archive keeps them on file instead.', ui.ButtonSet.YES_NO);
+  if (ok !== ui.Button.YES) return;
+  const invited = rows.filter(r => String(r.get(COL.EVENT_ID) || '').trim() && !r.get(COL.RECEIVED));
+  let cancel = false;
+  if (CONFIG.SEND_CALENDAR_INVITE && invited.length) {
+    cancel = ui.alert('Cancel their calendar invites too?', invited.length + ' of them still have a "Record your video" event on their calendar.\n\n' +
+      'Yes = remove that event (Google normally sends them a cancellation).\nNo = leave it.', ui.ButtonSet.YES_NO) === ui.Button.YES;
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  let cancelled = 0;
+  const failed = [];
+  try {
+    if (cancel) invited.forEach(r => {
+      try { const ev = CalendarApp.getDefaultCalendar().getEventById(String(r.get(COL.EVENT_ID)).trim()); if (ev) { ev.deleteEvent(); cancelled++; } }
+      catch (err) { failed.push(r.get(COL.NAME)); }
+    });
+    const props = PropertiesService.getScriptProperties();
+    clearWhoCache_(rows);
+    rows.forEach(r => { const t = String(r.get(COL.TOKEN) || '').trim(); if (t) props.deleteProperty('REDO_' + t); });
+    rows.map(r => r.row).sort((a, b) => b - a).forEach(row => sh.deleteRow(row));
+  } finally { lock.releaseLock(); }
+  toast_('Deleted ' + rows.length + ' row(s)' + (cancel ? ', cancelled ' + cancelled + ' calendar invite(s)' : '') + '.');
+  if (failed.length) ui.alert('Couldn\'t cancel some calendar invites', failed.join('\n') + '\n\nRemove those events from your calendar by hand.', ui.ButtonSet.OK);
 }
 
 // ------------------------------------------------------------

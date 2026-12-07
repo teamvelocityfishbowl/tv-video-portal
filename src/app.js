@@ -334,8 +334,14 @@
     } else pill.hidden = true;
     // The big progress bar on the saving screen
     const bar = $('#saveBar'), txt = $('#savePct');
-    if (bar) bar.style.width = (n ? Math.max(4, S.pct > 0 ? S.pct : 4) : 100) + '%';
-    if (txt) txt.textContent = n ? (S.uploadErr ? 'Connection hiccup, retrying… (your video is safe on this device)' : `Uploading… ${S.pct > 0 ? S.pct + '%' : ''}`) : 'Saved!';
+    let all = S.pct > 0 ? S.pct : 0;
+    if (n && S.batchBytes) {
+      const left = S.queue.reduce((t, q) => t + (q.blob ? q.blob.size : 0), 0) - (S.pct > 0 ? (S.pct / 100) * (S.queue[0].blob ? S.queue[0].blob.size : 0) : 0);
+      all = Math.round(Math.max(0, Math.min(100, (1 - left / S.batchBytes) * 100)));
+    }
+    if (bar) bar.style.width = (n ? Math.max(4, all) : 100) + '%';
+    const what = n > 1 ? ` · ${n} ${stepMode() ? 'answers' : 'videos'} to go` : '';
+    if (txt) txt.textContent = n ? (S.uploadErr ? 'Connection hiccup, retrying… (your recordings are safe on this device)' : `Uploading… ${all}%${what}`) : 'Done! Everything is saved.';
   }
 
   window.addEventListener('beforeunload', (e) => {
@@ -863,6 +869,7 @@
       return withCamera(() => recordScreen('ready'));
     }
     stopCamera();
+    if (S.queue.length) return savingScreen();
     overviewScreen(true);
   }
 
@@ -915,17 +922,36 @@
   }
   function refreshOverview() { if (S.screen === 'overview') overviewScreen(!questions().some((_, i) => !answerState(i + 1))); }
 
+  /** "Uploading your videos…": shown after the last recording until everything has reached Drive. */
   function savingScreen() {
+    const many = stepMode();
+    S.batchBytes = S.queue.reduce((t, q) => t + (q.blob ? q.blob.size : 0), 0) || 1;
     show('saving', `<div class="center saving stagger">
       <div class="spinner"></div>
-      <h2>Saving your video…</h2>
+      <h2>Uploading your ${many ? 'answers' : 'video'}…</h2>
       <div class="bar-wrap"><i id="saveBar"></i></div>
       <p class="small" id="savePct">Uploading…</p>
-      <p class="lede">Keep this tab open until it's done. If you have to close it, your video is kept on this device and finishes uploading next time you open your link.</p>
+      <div class="keep-open">
+        <b>Please keep this tab open${isPhone() ? ' and your phone unlocked' : ''} until this says Done.</b>
+        ${isPhone() ? '<span>Locking your phone or switching apps pauses the upload.</span>' : '<span>Closing the tab or putting your computer to sleep pauses the upload.</span>'}
+      </div>
+      <p class="small">If it does get interrupted, nothing is lost: your ${many ? 'answers are' : 'video is'} kept on this device and finish uploading the next time you open your link here.</p>
     </div>`);
     updatePill();
-    idle().then(() => { if (S.screen === 'saving') doneScreen(false); });
+    idle().then(() => {
+      if (S.screen !== 'saving') return;
+      const txt = $('#savePct'); if (txt) txt.textContent = 'Done! Everything is saved.';
+      setTimeout(() => { if (S.screen === 'saving') doneScreen(false); }, 900);
+    });
   }
+
+  // Coming back after locking the phone / switching apps: say so, and retry right away
+  let wasHidden = false;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (S.queue.length) wasHidden = true; return; }
+    if (wasHidden && S.queue.length) toast('Welcome back! Picking the upload back up…');
+    wasHidden = false;
+  });
 
   // ---------------------------------------------------------------- done / welcome back
   function doneScreen(returning) {
